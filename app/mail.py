@@ -18,6 +18,7 @@ MAX_ATTEMPTS = 5
 BACKOFF_MINUTES = [1, 5, 15, 60]  # wait after the 1st, 2nd, 3rd and later failures
 LEASE_MINUTES = 5  # an email being sent right now is left alone by other senders for this long
 RETRY_RUN_SECONDS = 4 * 60  # a send-emails run stops claiming emails after this, well inside the lease
+OVERDUE_WARNING_MINUTES = 15  # emails due for longer than this mean send-emails isn't run often enough
 SMTP_TIMEOUT = 10  # seconds
 
 
@@ -148,6 +149,17 @@ def retry_pending_emails(db=None):
         "SELECT * FROM email_outbox WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id",
         (to_text(current),),
     ).fetchall()
+
+    # emails waiting to be sent for a while: probably no cron job runs send-emails
+    overdue = db.execute(
+        "SELECT COUNT(*) FROM email_outbox WHERE status = 'pending' AND next_attempt_at < ?",
+        (to_text(current - timedelta(minutes=OVERDUE_WARNING_MINUTES)),),
+    ).fetchone()[0]
+    if overdue:
+        logger.warning(
+            "%s pending email(s) were due more than %s minutes ago, is send-emails run every minute?",
+            overdue, OVERDUE_WARNING_MINUTES,
+        )
 
     started = monotonic()
     sent = 0

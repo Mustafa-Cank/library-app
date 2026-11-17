@@ -32,6 +32,8 @@ The schema lives in `app/migrations/`. After pulling changes, run
 See `docs/postgres.md` for notes on moving to PostgreSQL.
 
 Without SMTP settings, emails (like verification links) are written to `instance/outbox.log`.
+Password reset and "resend verification" emails only show up there after running
+`flask --app app send-emails`, also in development.
 
 Set `BASE_URL` (for example `https://library.example.com`) in production. Links in emails are
 built from it; without it they use the `Host` header of the request, which a client can fake
@@ -54,6 +56,10 @@ The container runs `flask --app app migrate` on start, then serves the app with 
 on port 8000. The database and outbox log live in the `/app/instance` volume. Pass other
 settings (`BASE_URL`, `SMTP_*`, `MAIL_FROM`, `LOG_LEVEL`...) with `-e` too, there is no `.env`
 in the image. Set `-e BASE_URL=https://library.example.com` so links in emails point at your site.
+
+The container health check requests `/` with the `Host` header from `HEALTH_HOST` (default
+`localhost`). When `TRUSTED_HOSTS` is set, either include `localhost` in it or set
+`-e HEALTH_HOST=` to one of the trusted host names, otherwise the container is reported unhealthy.
 
 Gunicorn's access log is off by default, because the paths of verification and reset links
 contain one-time tokens. Set `-e ACCESS_LOG=1` to turn it on, and keep those logs private.
