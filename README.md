@@ -68,6 +68,12 @@ flask --app app send-emails
   A successful login clears the failures for that email and IP address.
 - "Forgot password" and "resend verification" together are limited to 5 requests per IP
   address per 15 minutes.
+- Librarians can edit and delete books and remove copies from the book page. Copies that are
+  on loan or on the hold shelf can't be removed, and a book can't be deleted while it has
+  active loans, holds or reservations. Copies and books with loan or reservation history are
+  withdrawn instead of deleted: they disappear from search, the API and stock counts, but the
+  history and reports keep them. A withdrawn book keeps its ISBN, so the same ISBN can't be
+  added again as a new book.
 
 ## Test payments
 

@@ -1,10 +1,10 @@
 import logging
 
-from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from . import services
 from .auth import role_required
-from .db import IntegrityError, get_db, insert
+from .db import IntegrityError, get_db, insert, transaction
 from .services import LibraryError
 
 bp = Blueprint("librarian", __name__, url_prefix="/staff")
@@ -103,28 +103,42 @@ def return_loan(loan_id):
     return redirect(url_for("librarian.index", email=request.form.get("email", "")))
 
 
+def read_book_form():
+    """Returns (isbn, title, author, genre, year) and an error message or None."""
+    isbn = request.form.get("isbn", "").replace("-", "").replace(" ", "")
+    title = request.form.get("title", "").strip()
+    author = request.form.get("author", "").strip()
+    genre = request.form.get("genre", "").strip()
+    year = request.form.get("year", type=int)
+
+    error = None
+    if not isbn.isdigit() or len(isbn) not in (10, 13):
+        error = "ISBN must be 10 or 13 digits."
+    elif not title or not author or not genre:
+        error = "Title, author and genre are required."
+    return (isbn, title, author, genre, year), error
+
+
+def get_book_or_404(book_id):
+    book = get_db().execute(
+        "SELECT * FROM books WHERE id = ? AND withdrawn_at IS NULL", (book_id,)
+    ).fetchone()
+    if book is None:
+        abort(404)
+    return book
+
+
 @bp.route("/books/new", methods=("GET", "POST"))
 @role_required("librarian", "admin")
 def new_book():
     if request.method == "POST":
-        isbn = request.form.get("isbn", "").replace("-", "").replace(" ", "")
-        title = request.form.get("title", "").strip()
-        author = request.form.get("author", "").strip()
-        genre = request.form.get("genre", "").strip()
-        year = request.form.get("year", type=int)
-
-        error = None
-        if not isbn.isdigit() or len(isbn) not in (10, 13):
-            error = "ISBN must be 10 or 13 digits."
-        elif not title or not author or not genre:
-            error = "Title, author and genre are required."
-
+        values, error = read_book_form()
         if error is None:
             try:
                 book_id = insert(
                     get_db(),
                     "INSERT INTO books (isbn, title, author, genre, year) VALUES (?, ?, ?, ?, ?)",
-                    (isbn, title, author, genre, year),
+                    values,
                 )
                 flash("Book added. Now add some copies.")
                 return redirect(url_for("books.detail", book_id=book_id))
@@ -135,13 +149,74 @@ def new_book():
     return render_template("staff/new_book.html")
 
 
+@bp.route("/books/<int:book_id>/edit", methods=("GET", "POST"))
+@role_required("librarian", "admin")
+def edit_book(book_id):
+    book = get_book_or_404(book_id)
+    if request.method == "POST":
+        values, error = read_book_form()
+        if error is None:
+            db = get_db()
+            try:
+                with transaction(db):
+                    db.execute(
+                        "UPDATE books SET isbn = ?, title = ?, author = ?, genre = ?, year = ? WHERE id = ?",
+                        values + (book_id,),
+                    )
+                logger.info("staff %s edited book %s", g.user["id"], book_id)
+                flash("Book updated.")
+                return redirect(url_for("books.detail", book_id=book_id))
+            except IntegrityError:
+                error = "A book with that ISBN already exists."
+        flash(error, "error")
+        return render_template("staff/edit_book.html", book=book, form=request.form)
+
+    return render_template("staff/edit_book.html", book=book, form=book)
+
+
+@bp.route("/books/<int:book_id>/delete", methods=("POST",))
+@role_required("librarian", "admin")
+def delete_book(book_id):
+    book = get_book_or_404(book_id)
+    try:
+        deleted = services.remove_book(get_db(), book_id)
+    except LibraryError as e:
+        flash(str(e), "error")
+        return redirect(url_for("books.detail", book_id=book_id))
+    if deleted:
+        logger.info("staff %s deleted book %s", g.user["id"], book_id)
+        flash(f"'{book['title']}' was deleted.")
+    else:
+        logger.info("staff %s withdrew book %s", g.user["id"], book_id)
+        flash(f"'{book['title']}' was removed from the catalogue. Its loan history is kept.")
+    return redirect(url_for("books.index"))
+
+
+@bp.route("/copies/<int:copy_id>/delete", methods=("POST",))
+@role_required("librarian", "admin")
+def delete_copy(copy_id):
+    copy = get_db().execute(
+        "SELECT * FROM copies WHERE id = ? AND withdrawn_at IS NULL", (copy_id,)
+    ).fetchone()
+    if copy is None:
+        abort(404)
+    try:
+        deleted = services.remove_copy(get_db(), copy_id)
+        action = "deleted" if deleted else "withdrew"
+        logger.info("staff %s %s copy %s of book %s", g.user["id"], action, copy_id, copy["book_id"])
+        flash("Copy removed.")
+    except LibraryError as e:
+        flash(str(e), "error")
+    return redirect(url_for("books.detail", book_id=copy["book_id"]))
+
+
 @bp.route("/books/<int:book_id>/copies", methods=("POST",))
 @role_required("librarian", "admin")
 def add_copy(book_id):
     branch_id = request.form.get("branch_id", type=int)
     db = get_db()
     branch = db.execute("SELECT 1 FROM branches WHERE id = ?", (branch_id,)).fetchone()
-    book = db.execute("SELECT 1 FROM books WHERE id = ?", (book_id,)).fetchone()
+    book = db.execute("SELECT 1 FROM books WHERE id = ? AND withdrawn_at IS NULL", (book_id,)).fetchone()
     if branch and book:
         services.add_copy(db, book_id, branch_id)
         flash("Copy added.")

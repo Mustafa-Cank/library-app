@@ -82,7 +82,9 @@ def list_books():
 @token_required
 def get_book(book_id):
     db = get_db()
-    book = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    book = db.execute(
+        "SELECT * FROM books WHERE id = ? AND withdrawn_at IS NULL", (book_id,)
+    ).fetchone()
     if book is None:
         return jsonify(error="Book not found"), 404
     result = dict(book)

@@ -52,8 +52,8 @@ def dashboard():
 
     stats = {
         "Members": count("SELECT COUNT(*) FROM users"),
-        "Books": count("SELECT COUNT(*) FROM books"),
-        "Copies": count("SELECT COUNT(*) FROM copies"),
+        "Books": count("SELECT COUNT(*) FROM books WHERE withdrawn_at IS NULL"),
+        "Copies": count("SELECT COUNT(*) FROM copies WHERE withdrawn_at IS NULL"),
         "Active loans": count("SELECT COUNT(*) FROM loans WHERE returned_at IS NULL"),
         "Overdue loans": count(
             "SELECT COUNT(*) FROM loans WHERE returned_at IS NULL AND due_at < ?", (current,)
@@ -65,7 +65,8 @@ def dashboard():
 
     branches = db.execute(
         """SELECT branches.*, COUNT(copies.id) AS copies
-           FROM branches LEFT JOIN copies ON copies.branch_id = branches.id
+           FROM branches
+           LEFT JOIN copies ON copies.branch_id = branches.id AND copies.withdrawn_at IS NULL
            GROUP BY branches.id ORDER BY branches.name"""
     ).fetchall()
 

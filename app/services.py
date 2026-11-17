@@ -56,13 +56,16 @@ def calculate_fine(due_at, returned_at):
 
 
 def search_books(db, q="", genre="", branch_id=None):
-    available_sql = "SELECT COUNT(*) FROM copies WHERE copies.book_id = books.id AND copies.status = 'available'"
+    available_sql = (
+        "SELECT COUNT(*) FROM copies WHERE copies.book_id = books.id"
+        " AND copies.status = 'available' AND copies.withdrawn_at IS NULL"
+    )
     params = []
     if branch_id:
         available_sql += " AND copies.branch_id = ?"
         params.append(branch_id)
 
-    sql = f"SELECT books.*, ({available_sql}) AS available FROM books WHERE 1 = 1"
+    sql = f"SELECT books.*, ({available_sql}) AS available FROM books WHERE books.withdrawn_at IS NULL"
     if q:
         sql += " AND (books.title LIKE ? OR books.author LIKE ? OR books.isbn = ?)"
         like = f"%{q}%"
@@ -71,7 +74,10 @@ def search_books(db, q="", genre="", branch_id=None):
         sql += " AND books.genre = ?"
         params.append(genre)
     if branch_id:
-        sql += " AND EXISTS (SELECT 1 FROM copies WHERE copies.book_id = books.id AND copies.branch_id = ?)"
+        sql += (
+            " AND EXISTS (SELECT 1 FROM copies WHERE copies.book_id = books.id"
+            " AND copies.branch_id = ? AND copies.withdrawn_at IS NULL)"
+        )
         params.append(branch_id)
     sql += " ORDER BY books.title LIMIT 100"
     return db.execute(sql, params).fetchall()
@@ -87,7 +93,7 @@ def book_availability(db, book_id):
                  WHERE reservations.book_id = ? AND reservations.branch_id = branches.id
                    AND reservations.status = 'waiting') AS waiting
         FROM copies JOIN branches ON branches.id = copies.branch_id
-        WHERE copies.book_id = ?
+        WHERE copies.book_id = ? AND copies.withdrawn_at IS NULL
         GROUP BY branches.id
         ORDER BY branches.name
         """,
@@ -126,7 +132,7 @@ def borrow_book(db, user_id, book_id, branch_id):
         else:
             copy = db.execute(
                 """SELECT id FROM copies
-                   WHERE book_id = ? AND branch_id = ? AND status = 'available'
+                   WHERE book_id = ? AND branch_id = ? AND status = 'available' AND withdrawn_at IS NULL
                    ORDER BY id LIMIT 1""",
                 (book_id, branch_id),
             ).fetchone()
@@ -134,7 +140,8 @@ def borrow_book(db, user_id, book_id, branch_id):
                 raise LibraryError("No copies of this book are available at this branch.")
             copy_id = copy["id"]
             cur = db.execute(
-                "UPDATE copies SET status = 'on_loan' WHERE id = ? AND status = 'available'", (copy_id,)
+                "UPDATE copies SET status = 'on_loan' WHERE id = ? AND status = 'available' AND withdrawn_at IS NULL",
+                (copy_id,),
             )
             if cur.rowcount != 1:
                 raise LibraryError("Sorry, that copy was just taken.")
@@ -181,6 +188,10 @@ def pass_copy_on(db, copy_id):
     """Hold the copy for the first person in the queue, or make it available.
     Must be called inside a transaction. Returns the reservation id if a hold was made."""
     copy = db.execute("SELECT * FROM copies WHERE id = ?", (copy_id,)).fetchone()
+    if copy["withdrawn_at"]:
+        # a withdrawn copy is never held for anyone
+        db.execute("UPDATE copies SET status = 'available' WHERE id = ?", (copy_id,))
+        return None
     next_in_line = db.execute(
         """SELECT * FROM reservations
            WHERE book_id = ? AND branch_id = ? AND status = 'waiting'
@@ -248,7 +259,7 @@ def reserve_book(db, user_id, book_id, branch_id):
     with transaction(db):
         counts = db.execute(
             """SELECT COUNT(*) AS total, SUM(status = 'available') AS available
-               FROM copies WHERE book_id = ? AND branch_id = ?""",
+               FROM copies WHERE book_id = ? AND branch_id = ? AND withdrawn_at IS NULL""",
             (book_id, branch_id),
         ).fetchone()
         if counts["total"] == 0:
@@ -329,6 +340,68 @@ def add_copy(db, book_id, branch_id):
     return copy_id
 
 
+def remove_copy(db, copy_id):
+    """Take a copy out of stock. A copy with loan or hold history is only marked
+    withdrawn so the history stays, otherwise it is deleted.
+    Returns True if it was deleted."""
+    with transaction(db):
+        copy = db.execute(
+            "SELECT * FROM copies WHERE id = ? AND withdrawn_at IS NULL", (copy_id,)
+        ).fetchone()
+        if copy is None:
+            raise LibraryError("Copy not found.")
+        if copy["status"] == "on_loan":
+            raise LibraryError("This copy is on loan. It can be removed after it is returned.")
+        if copy["status"] == "held":
+            raise LibraryError("This copy is on the hold shelf for a reservation.")
+
+        used = db.execute(
+            """SELECT 1 FROM loans WHERE copy_id = ?
+               UNION SELECT 1 FROM reservations WHERE held_copy_id = ?""",
+            (copy_id, copy_id),
+        ).fetchone()
+        if used:
+            db.execute("UPDATE copies SET withdrawn_at = ? WHERE id = ?", (to_text(now()), copy_id))
+            return False
+        db.execute("DELETE FROM copies WHERE id = ?", (copy_id,))
+        return True
+
+
+def remove_book(db, book_id):
+    """Delete a book and its copies. A book with loan or reservation history is
+    withdrawn instead (hidden everywhere, history kept). Returns True if it was deleted."""
+    with transaction(db):
+        busy = db.execute(
+            """SELECT 1 FROM copies
+               WHERE book_id = ? AND withdrawn_at IS NULL AND status IN ('on_loan', 'held')""",
+            (book_id,),
+        ).fetchone()
+        if busy:
+            raise LibraryError("Some copies of this book are on loan or on the hold shelf.")
+        waiting = db.execute(
+            "SELECT 1 FROM reservations WHERE book_id = ? AND status IN ('waiting', 'held')", (book_id,)
+        ).fetchone()
+        if waiting:
+            raise LibraryError("This book has active reservations.")
+
+        used = db.execute(
+            """SELECT 1 FROM loans JOIN copies ON copies.id = loans.copy_id WHERE copies.book_id = ?
+               UNION SELECT 1 FROM reservations WHERE book_id = ?""",
+            (book_id, book_id),
+        ).fetchone()
+        if used:
+            current = to_text(now())
+            db.execute(
+                "UPDATE copies SET withdrawn_at = ? WHERE book_id = ? AND withdrawn_at IS NULL",
+                (current, book_id),
+            )
+            db.execute("UPDATE books SET withdrawn_at = ? WHERE id = ?", (current, book_id))
+            return False
+        db.execute("DELETE FROM copies WHERE book_id = ?", (book_id,))
+        db.execute("DELETE FROM books WHERE id = ?", (book_id,))
+        return True
+
+
 def pay_fines(db, user_id, card_number):
     card = card_number.replace(" ", "").replace("-", "")
     if card == TEST_CARD_DECLINED:
@@ -379,6 +452,7 @@ def popular_books(db, limit=10):
            FROM books
            JOIN copies ON copies.book_id = books.id
            JOIN loans ON loans.copy_id = copies.id
+           WHERE books.withdrawn_at IS NULL
            GROUP BY books.id
            ORDER BY times_borrowed DESC, books.title
            LIMIT ?""",
@@ -404,6 +478,7 @@ def recommendations(db, user_id, limit=5):
            FROM books
            LEFT JOIN copies ON copies.book_id = books.id
            LEFT JOIN loans ON loans.copy_id = copies.id
+           WHERE books.withdrawn_at IS NULL
            GROUP BY books.id"""
     ).fetchall()
 

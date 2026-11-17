@@ -61,5 +61,36 @@
   </select>
   <button class="small">Add copy</button>
 </form>
+
+<h2>Copies</h2>
+{% if copies %}
+<table>
+  <thead><tr><th>Branch</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for copy in copies %}
+    <tr>
+      <td>{{ copy.branch_name }}</td>
+      <td><span class="tag{% if copy.status == 'available' %} ok{% endif %}">{{ copy.status.replace('_', ' ') }}</span></td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('librarian.delete_copy', copy_id=copy.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="small secondary">Remove</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No copies.</p>
+{% endif %}
+
+<div class="row">
+  <a class="button small secondary" href="{{ url_for('librarian.edit_book', book_id=book.id) }}">Edit book</a>
+  <form method="post" action="{{ url_for('librarian.delete_book', book_id=book.id) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="small secondary">Delete book</button>
+  </form>
+</div>
 {% endif %}
 {% endblock %}

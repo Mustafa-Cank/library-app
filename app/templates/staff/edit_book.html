@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Edit book{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Edit book</h1>
+  <form method="post" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>ISBN <input name="isbn" value="{{ form.isbn }}" required></label>
+    <label>Title <input name="title" value="{{ form.title }}" required></label>
+    <label>Author <input name="author" value="{{ form.author }}" required></label>
+    <label>Genre <input name="genre" value="{{ form.genre }}" required></label>
+    <label>Year <input type="number" name="year" value="{{ form.year if form.year is not none }}"></label>
+    <button>Save changes</button>
+  </form>
+  <p class="muted"><a href="{{ url_for('books.detail', book_id=book.id) }}">Back to the book</a></p>
+</div>
+{% endblock %}

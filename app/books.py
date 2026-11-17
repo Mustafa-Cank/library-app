@@ -16,7 +16,9 @@ def index():
     branch_id = request.args.get("branch", type=int)
 
     books = services.search_books(db, q, genre, branch_id)
-    genres = [row["genre"] for row in db.execute("SELECT DISTINCT genre FROM books ORDER BY genre")]
+    genres = [row["genre"] for row in db.execute(
+        "SELECT DISTINCT genre FROM books WHERE withdrawn_at IS NULL ORDER BY genre"
+    )]
     branches = db.execute("SELECT * FROM branches ORDER BY name").fetchall()
     return render_template(
         "books/index.html", books=books, genres=genres, branches=branches,
@@ -29,7 +31,9 @@ def detail(book_id):
     db = get_db()
     services.expire_holds(db)
     book = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
-    if book is None:
+    is_staff = g.user is not None and g.user["role"] in ("librarian", "admin")
+    # withdrawn books are only kept for the history, members can't see them
+    if book is None or (book["withdrawn_at"] and not is_staff):
         abort(404)
 
     my_loan = None
@@ -52,11 +56,21 @@ def detail(book_id):
         position = services.queue_position(db, my_reservation)
 
     all_branches = db.execute("SELECT * FROM branches ORDER BY name").fetchall()
+    copies = []
+    if is_staff:
+        copies = db.execute(
+            """SELECT copies.*, branches.name AS branch_name
+               FROM copies JOIN branches ON branches.id = copies.branch_id
+               WHERE copies.book_id = ? AND copies.withdrawn_at IS NULL
+               ORDER BY branches.name, copies.id""",
+            (book_id,),
+        ).fetchall()
     return render_template(
         "books/detail.html",
         book=book,
         branches=services.book_availability(db, book_id),
         all_branches=all_branches,
+        copies=copies,
         my_loan=my_loan,
         my_reservation=my_reservation,
         position=position,
