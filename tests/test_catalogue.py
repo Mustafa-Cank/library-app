@@ -212,10 +212,10 @@ def test_delete_book_with_history_is_hidden(client, db):
     page = client.get("/?q=Book").data
     assert b"Old Book" not in page and b"Other Book" in page
     assert b"Gone" not in client.get("/").data
-    # staff can still open it, members and visitors can't
+    # the page still opens for everyone, read-only (see test_withdrawn_book_page.py)
     assert client.get(f"/books/{book_id}").status_code == 200
     post(client, "/auth/logout")
-    assert client.get(f"/books/{book_id}").status_code == 404
+    assert b"has been withdrawn" in client.get(f"/books/{book_id}").data
 
     titles = [b["title"] for b in client.get("/api/books", headers=headers).get_json()["books"]]
     assert titles == ["Other Book"]

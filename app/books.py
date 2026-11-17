@@ -42,10 +42,11 @@ def detail(book_id):
     db = get_db()
     services.expire_holds(db)
     book = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
-    is_staff = g.user is not None and g.user["role"] in ("librarian", "admin")
-    # withdrawn books are only kept for the history, members can't see them
-    if book is None or (book["withdrawn_at"] and not is_staff):
+    if book is None:
         abort(404)
+    # a withdrawn book is only kept for the history: its page still opens (old links,
+    # loan history) but read-only, and it is hidden from search, the API and recommendations
+    staff_controls = g.user is not None and g.user["role"] in ("librarian", "admin") and not book["withdrawn_at"]
 
     my_loan = None
     my_reservation = None
@@ -68,7 +69,7 @@ def detail(book_id):
 
     all_branches = db.execute("SELECT * FROM branches ORDER BY name").fetchall()
     copies = []
-    if is_staff:
+    if staff_controls:
         copies = db.execute(
             """SELECT copies.*, branches.name AS branch_name
                FROM copies JOIN branches ON branches.id = copies.branch_id

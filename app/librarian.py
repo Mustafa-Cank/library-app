@@ -1,4 +1,5 @@
 import logging
+import re
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
@@ -9,6 +10,8 @@ from .services import LibraryError
 
 bp = Blueprint("librarian", __name__, url_prefix="/staff")
 logger = logging.getLogger(__name__)
+
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 @bp.route("/")
@@ -116,6 +119,9 @@ def read_book_form():
         error = "ISBN must be 10 or 13 digits."
     elif not title or not author or not genre:
         error = "Title, author and genre are required."
+    elif any(CONTROL_CHARACTERS.search(value) for value in (title, author, genre)):
+        # these end up in CSV reports and emails, so no line breaks or tabs
+        error = "Title, author and genre must be on one line."
     return (isbn, title, author, genre, year), error
 
 

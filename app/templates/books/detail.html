@@ -4,6 +4,9 @@
 <h1>{{ book.title }}</h1>
 <p class="muted">{{ book.author }} · {{ book.genre }}{% if book.year %} · {{ book.year }}{% endif %} · ISBN {{ book.isbn }}</p>
 
+{% if book.withdrawn_at %}
+  <div class="flash">This book has been withdrawn from the catalogue.</div>
+{% endif %}
 {% if my_loan %}
   <div class="flash">You have this book on loan. It's due on {{ my_loan.due_at|day }}.</div>
 {% endif %}
@@ -15,6 +18,7 @@
   {% endif %}
 {% endif %}
 
+{% if not book.withdrawn_at %}
 <h2>Availability</h2>
 {% if branches %}
 <table>
@@ -51,8 +55,9 @@
 {% else %}
 <p class="muted">No copies of this book yet.</p>
 {% endif %}
+{% endif %}
 
-{% if g.user and g.user.role in ('librarian', 'admin') %}
+{% if g.user and g.user.role in ('librarian', 'admin') and not book.withdrawn_at %}
 <h2>Add a copy</h2>
 <form method="post" action="{{ url_for('librarian.add_copy', book_id=book.id) }}" class="row">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
