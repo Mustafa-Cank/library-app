@@ -6,7 +6,8 @@ from datetime import timedelta
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .db import IntegrityError, get_db, insert
+from .api import hash_token
+from .db import IntegrityError, get_db, insert, transaction
 from .mail import send_email
 from .services import now, to_text
 
@@ -14,6 +15,7 @@ bp = Blueprint("auth", __name__, url_prefix="/auth")
 logger = logging.getLogger(__name__)
 
 VERIFY_HOURS = 24
+RESET_HOURS = 1
 
 
 @bp.before_app_request
@@ -79,10 +81,8 @@ def register():
             error = "Name is required."
         elif "@" not in email or "." not in email:
             error = "Please enter a valid email address."
-        elif len(password) < 8:
-            error = "Password must be at least 8 characters."
-        elif password != confirm:
-            error = "Passwords do not match."
+        else:
+            error = check_new_password(password, confirm)
 
         if error is None:
             db = get_db()
@@ -129,6 +129,98 @@ def resend():
         flash("If that account exists and isn't verified yet, we sent a new link.")
         return redirect(url_for("auth.login"))
     return render_template("auth/resend.html")
+
+
+def check_new_password(password, confirm):
+    if len(password) < 8:
+        return "Password must be at least 8 characters."
+    if password != confirm:
+        return "Passwords do not match."
+    return None
+
+
+def send_reset_email(user_id, email):
+    db = get_db()
+    token = secrets.token_urlsafe(32)
+    # only the hash is stored, so a leaked database can't be used to reset passwords
+    db.execute(
+        "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+        (hash_token(token), user_id, to_text(now() + timedelta(hours=RESET_HOURS))),
+    )
+    link = url_for("auth.reset", token=token, _external=True)
+    send_email(
+        email,
+        "Reset your password",
+        f"Someone asked to reset the password for your library account.\n\n"
+        f"To choose a new password, open this link:\n{link}\n\n"
+        f"The link expires in {RESET_HOURS} hour. If you didn't ask for this, you can ignore this email.\n",
+    )
+
+
+def find_reset(token):
+    return get_db().execute(
+        "SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+        (hash_token(token), to_text(now())),
+    ).fetchone()
+
+
+def use_reset(row, password_hash):
+    """Set the new password and use up the token. Returns False if it was already used."""
+    db = get_db()
+    user_id = row["user_id"]
+    with transaction(db):
+        # checks used_at again, so the same link can't be used twice at the same time
+        cur = db.execute(
+            "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+            (to_text(now()), row["token_hash"]),
+        )
+        if cur.rowcount != 1:
+            return False
+        db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+        db.execute(
+            "DELETE FROM password_resets WHERE user_id = ? AND token_hash != ?",
+            (user_id, row["token_hash"]),
+        )
+        # log out API clients too
+        db.execute("DELETE FROM api_tokens WHERE user_id = ?", (user_id,))
+    return True
+
+
+@bp.route("/forgot", methods=("GET", "POST"))
+def forgot():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if user:
+            send_reset_email(user["id"], email)
+            logger.info("password reset requested for user %s", user["id"])
+        # same message either way so nobody can check which emails are registered
+        flash("If that account exists, we sent a link to reset the password.")
+        return redirect(url_for("auth.login"))
+    return render_template("auth/forgot.html")
+
+
+@bp.route("/reset/<token>", methods=("GET", "POST"))
+def reset(token):
+    row = find_reset(token)
+    if row is None:
+        flash("This reset link is invalid or has expired. You can ask for a new one below.", "error")
+        return redirect(url_for("auth.forgot"))
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        error = check_new_password(password, request.form.get("confirm", ""))
+        if error is None:
+            if not use_reset(row, generate_password_hash(password)):
+                flash("This reset link is invalid or has expired. You can ask for a new one below.", "error")
+                return redirect(url_for("auth.forgot"))
+            session.clear()
+            logger.info("password reset completed for user %s", row["user_id"])
+            flash("Your password has been changed. You can log in now.")
+            return redirect(url_for("auth.login"))
+        flash(error, "error")
+
+    return render_template("auth/reset.html")
 
 
 @bp.route("/login", methods=("GET", "POST"))

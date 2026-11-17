@@ -59,6 +59,7 @@ flask --app app send-emails
 - Unpaid fines over £5 block borrowing.
 - When a reserved book is returned it is held for the first person in the queue for 3 days.
 - Email verification links expire after 24 hours, API tokens after 24 hours.
+- Password reset links expire after 1 hour and work once. Resetting a password logs out all API tokens.
 
 ## Test payments
 

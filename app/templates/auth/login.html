@@ -10,6 +10,7 @@
     <button>Log in</button>
   </form>
   <p class="muted">No account? <a href="{{ url_for('auth.register') }}">Sign up</a>.
-    Didn't get the email? <a href="{{ url_for('auth.resend') }}">Send it again</a>.</p>
+    Didn't get the email? <a href="{{ url_for('auth.resend') }}">Send it again</a>.
+    <a href="{{ url_for('auth.forgot') }}">Forgot your password?</a></p>
 </div>
 {% endblock %}
