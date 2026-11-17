@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
@@ -8,6 +9,7 @@ from .auth import role_required
 from .db import IntegrityError, get_db
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
+logger = logging.getLogger(__name__)
 
 REPORTS = {
     "borrowing": """
@@ -105,6 +107,7 @@ def change_role(user_id):
         flash("You can't change your own role.", "error")
     else:
         get_db().execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        logger.info("admin %s set role of user %s to %s", g.user["id"], user_id, role)
         flash("Role updated.")
     return redirect(url_for("admin.users"))
 

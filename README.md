@@ -31,8 +31,9 @@ The schema lives in `app/migrations/`. After pulling changes, run
 `flask --app app migrate` to update an existing database without losing data.
 See `docs/postgres.md` for notes on moving to PostgreSQL.
 
-Without SMTP settings, emails (like verification links) are written to `instance/outbox.log`
-and printed in the terminal.
+Without SMTP settings, emails (like verification links) are written to `instance/outbox.log`.
+
+Logs go to stderr. Set `LOG_LEVEL` in `.env` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, default `INFO`).
 
 ## Daily job
 

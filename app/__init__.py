@@ -1,7 +1,10 @@
+import logging
 import os
 import secrets
+import sys
 
 from flask import Flask, abort, jsonify, render_template, request, session
+from flask.logging import default_handler
 
 
 def load_env_file(path):
@@ -14,6 +17,20 @@ def load_env_file(path):
                 continue
             key, value = line.split("=", 1)
             os.environ.setdefault(key.strip(), value.strip())
+
+
+def configure_logging(level_name):
+    level = getattr(logging, level_name.upper(), None)
+    if not isinstance(level, int):
+        level = logging.INFO
+    root = logging.getLogger()
+    root.setLevel(level)
+    # only add our handler once, create_app can run many times (for example in tests)
+    if not any(getattr(h, "library_handler", False) for h in root.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        handler.library_handler = True
+        root.addHandler(handler)
 
 
 def get_csrf_token():
@@ -36,12 +53,17 @@ def create_app(test_config=None):
         SMTP_PASSWORD=os.environ.get("SMTP_PASSWORD", ""),
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+        LOG_LEVEL=os.environ.get("LOG_LEVEL", "INFO"),
     )
     if test_config:
         app.config.update(test_config)
 
     if not app.config["SECRET_KEY"]:
         raise RuntimeError("SECRET_KEY is not set. Copy .env.example to .env and set it.")
+
+    configure_logging(app.config["LOG_LEVEL"])
+    # app.logger passes records on to the root handler above, so drop Flask's own
+    app.logger.removeHandler(default_handler)
 
     os.makedirs(app.instance_path, exist_ok=True)
 
@@ -85,5 +107,13 @@ def create_app(test_config=None):
     @app.errorhandler(404)
     def not_found(e):
         return error_page(e, 404, "Page not found.")
+
+    @app.errorhandler(500)
+    def server_error(e):
+        # Flask has already logged the traceback (app.log_exception) for unhandled
+        # exceptions, so only log here when the 500 was raised on purpose with abort()
+        if getattr(e, "original_exception", None) is None:
+            app.logger.error("500 error on %s %s", request.method, request.path)
+        return error_page(e, 500, "Something went wrong on our side. Please try again later.")
 
     return app

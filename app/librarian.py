@@ -1,4 +1,6 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+import logging
+
+from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
 from . import services
 from .auth import role_required
@@ -6,6 +8,7 @@ from .db import IntegrityError, get_db, insert
 from .services import LibraryError
 
 bp = Blueprint("librarian", __name__, url_prefix="/staff")
+logger = logging.getLogger(__name__)
 
 
 @bp.route("/")
@@ -74,7 +77,11 @@ def checkout():
         flash("No book with that ISBN.", "error")
     else:
         try:
-            services.borrow_book(db, member["id"], book["id"], branch_id)
+            loan_id = services.borrow_book(db, member["id"], book["id"], branch_id)
+            logger.info(
+                "staff %s checked out book %s to user %s at branch %s (loan %s)",
+                g.user["id"], book["id"], member["id"], branch_id, loan_id,
+            )
             flash(f"Checked out '{book['title']}' to {member['email']}.")
         except LibraryError as e:
             flash(str(e), "error")
@@ -86,6 +93,7 @@ def checkout():
 def return_loan(loan_id):
     try:
         fine = services.return_book(get_db(), loan_id)
+        logger.info("staff %s returned loan %s (fine %s)", g.user["id"], loan_id, fine)
         if fine:
             flash(f"Returned late. Fine of £{fine / 100:.2f} added.")
         else:

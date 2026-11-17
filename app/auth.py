@@ -1,4 +1,5 @@
 import functools
+import logging
 import secrets
 from datetime import timedelta
 
@@ -10,6 +11,7 @@ from .mail import send_email
 from .services import now, to_text
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
+logger = logging.getLogger(__name__)
 
 VERIFY_HOURS = 24
 
@@ -139,12 +141,15 @@ def login():
         error = None
         if user is None or not check_password_hash(user["password_hash"], password):
             error = "Incorrect email or password."
+            logger.warning("failed login for %r", email[:254])
         elif not user["email_verified"]:
             error = "Please verify your email before logging in."
+            logger.info("login refused for unverified user %s", user["id"])
 
         if error is None:
             session.clear()
             session["user_id"] = user["id"]
+            logger.info("user %s logged in", user["id"])
             next_url = request.args.get("next", "")
             if next_url.startswith("/") and not next_url.startswith("//"):
                 return redirect(next_url)

@@ -1,9 +1,12 @@
+import logging
 import os
 import smtplib
 from datetime import datetime
 from email.message import EmailMessage
 
 from flask import current_app
+
+logger = logging.getLogger(__name__)
 
 # used by the tests to check what was sent
 sent_emails = []
@@ -34,4 +37,5 @@ def send_email(to, subject, body):
     text = f"--- {datetime.now():%Y-%m-%d %H:%M} ---\nTo: {to}\nSubject: {subject}\n\n{body}\n\n"
     with open(path, "a", encoding="utf8") as f:
         f.write(text)
-    print(text)
+    # the body is not logged because it can contain verification links
+    logger.info("email to %s written to %s: %s", to, path, subject)
