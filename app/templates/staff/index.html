@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Staff{% endblock %}
+{% block content %}
+<h1>Staff desk</h1>
+<p><a class="button small" href="{{ url_for('librarian.new_book') }}">Add a new book</a></p>
+
+<div class="two-col">
+  <section>
+    <h2>Check out a book</h2>
+    <form method="post" action="{{ url_for('librarian.checkout') }}" class="card">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Member email <input type="email" name="email" value="{{ email }}" required></label>
+      <label>ISBN <input name="isbn" required></label>
+      <label>Branch
+        <select name="branch_id">
+          {% for branch in branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Check out</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Return books</h2>
+    <form method="get" class="card">
+      <label>Member email <input type="email" name="email" value="{{ email }}" required></label>
+      <button class="secondary">Find loans</button>
+    </form>
+    {% if email %}
+      {% if member_loans %}
+      <table>
+        <thead><tr><th>Book</th><th>Due</th><th></th></tr></thead>
+        <tbody>
+        {% for loan in member_loans %}
+          <tr>
+            <td>{{ loan.title }} <span class="muted">({{ loan.branch_name }})</span></td>
+            <td>{{ loan.due_at|day }}</td>
+            <td class="actions">
+              <form method="post" action="{{ url_for('librarian.return_loan', loan_id=loan.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="email" value="{{ email }}">
+                <button class="small">Return</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted">No active loans for {{ email }}.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+</div>
+
+<h2>Overdue loans</h2>
+{% if overdue %}
+<table>
+  <thead><tr><th>Member</th><th>Book</th><th>Branch</th><th>Due</th></tr></thead>
+  <tbody>
+  {% for loan in overdue %}
+    <tr><td>{{ loan.email }}</td><td>{{ loan.title }}</td><td>{{ loan.branch_name }}</td><td>{{ loan.due_at|day }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Nothing overdue.</p>
+{% endif %}
+
+<h2>Books on hold shelf</h2>
+{% if holds %}
+<table>
+  <thead><tr><th>Member</th><th>Book</th><th>Branch</th><th>Hold until</th></tr></thead>
+  <tbody>
+  {% for hold in holds %}
+    <tr><td>{{ hold.email }}</td><td>{{ hold.title }}</td><td>{{ hold.branch_name }}</td><td>{{ hold.hold_expires_at[:16] }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No books waiting for pickup.</p>
+{% endif %}
+{% endblock %}

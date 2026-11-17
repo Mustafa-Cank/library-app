@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<h1>Admin dashboard</h1>
+
+<ul class="stats">
+  {% for label, value in stats.items() %}
+    <li class="card"><span class="muted">{{ label }}</span><strong>{{ value }}</strong></li>
+  {% endfor %}
+  <li class="card"><span class="muted">Unpaid fines</span><strong>{{ unpaid|money }}</strong></li>
+  <li class="card"><span class="muted">Fines collected</span><strong>{{ paid|money }}</strong></li>
+</ul>
+
+<h2>Reports</h2>
+<p class="row">
+  <a class="button small secondary" href="{{ url_for('admin.report', name='borrowing') }}">Borrowing CSV</a>
+  <a class="button small secondary" href="{{ url_for('admin.report', name='fines') }}">Fines CSV</a>
+  <a class="button small secondary" href="{{ url_for('admin.report', name='popular') }}">Popular books CSV</a>
+  <a class="button small" href="{{ url_for('admin.users') }}">Manage users</a>
+</p>
+
+<div class="two-col">
+  <section>
+    <h2>Most popular books</h2>
+    {% if popular %}
+    <table>
+      <thead><tr><th>Book</th><th>Loans</th></tr></thead>
+      <tbody>
+      {% for book in popular %}
+        <tr><td><a href="{{ url_for('books.detail', book_id=book.id) }}">{{ book.title }}</a></td><td>{{ book.times_borrowed }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No loans yet.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Branches</h2>
+    <table>
+      <thead><tr><th>Branch</th><th>Copies</th></tr></thead>
+      <tbody>
+      {% for branch in branches %}
+        <tr><td>{{ branch.name }}</td><td>{{ branch.copies }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <form method="post" action="{{ url_for('admin.add_branch') }}" class="row">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input name="name" placeholder="New branch name" aria-label="New branch name" required>
+      <button class="small">Add branch</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

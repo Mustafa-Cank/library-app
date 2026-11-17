@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Add book{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Add a book</h1>
+  <form method="post" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>ISBN <input name="isbn" value="{{ request.form.isbn }}" required></label>
+    <label>Title <input name="title" value="{{ request.form.title }}" required></label>
+    <label>Author <input name="author" value="{{ request.form.author }}" required></label>
+    <label>Genre <input name="genre" value="{{ request.form.genre }}" required></label>
+    <label>Year <input type="number" name="year" value="{{ request.form.year }}"></label>
+    <button>Add book</button>
+  </form>
+</div>
+{% endblock %}
