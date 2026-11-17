@@ -1,10 +1,8 @@
-import sqlite3
-
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from . import services
 from .auth import role_required
-from .db import get_db
+from .db import IntegrityError, get_db, insert
 from .services import LibraryError
 
 bp = Blueprint("librarian", __name__, url_prefix="/staff")
@@ -115,13 +113,14 @@ def new_book():
 
         if error is None:
             try:
-                cur = get_db().execute(
+                book_id = insert(
+                    get_db(),
                     "INSERT INTO books (isbn, title, author, genre, year) VALUES (?, ?, ?, ?, ?)",
                     (isbn, title, author, genre, year),
                 )
                 flash("Book added. Now add some copies.")
-                return redirect(url_for("books.detail", book_id=cur.lastrowid))
-            except sqlite3.IntegrityError:
+                return redirect(url_for("books.detail", book_id=book_id))
+            except IntegrityError:
                 error = "A book with that ISBN already exists."
         flash(error, "error")
 

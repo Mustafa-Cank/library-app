@@ -1,12 +1,11 @@
 import functools
 import secrets
-import sqlite3
 from datetime import timedelta
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .db import get_db
+from .db import IntegrityError, get_db, insert
 from .mail import send_email
 from .services import now, to_text
 
@@ -86,14 +85,15 @@ def register():
         if error is None:
             db = get_db()
             try:
-                cur = db.execute(
+                user_id = insert(
+                    db,
                     "INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?)",
                     (email, name, generate_password_hash(password), to_text(now())),
                 )
-            except sqlite3.IntegrityError:
+            except IntegrityError:
                 error = "That email is already registered."
             else:
-                send_verification_email(cur.lastrowid, email)
+                send_verification_email(user_id, email)
                 flash("Account created! We sent you an email with a link to verify your address.")
                 return redirect(url_for("auth.login"))
 

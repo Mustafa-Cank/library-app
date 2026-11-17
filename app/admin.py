@@ -1,12 +1,11 @@
 import csv
 import io
-import sqlite3
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from . import services
 from .auth import role_required
-from .db import get_db
+from .db import IntegrityError, get_db
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -84,7 +83,7 @@ def add_branch():
         try:
             get_db().execute("INSERT INTO branches (name) VALUES (?)", (name,))
             flash(f"Branch '{name}' added.")
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             flash("That branch already exists.", "error")
     return redirect(url_for("admin.dashboard"))
 

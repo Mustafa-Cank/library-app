@@ -2,7 +2,7 @@ import secrets
 from collections import Counter
 from datetime import datetime, timedelta
 
-from .db import transaction
+from .db import insert, transaction
 from .mail import send_email
 
 LOAN_DAYS = 14
@@ -140,11 +140,11 @@ def borrow_book(db, user_id, book_id, branch_id):
                 raise LibraryError("Sorry, that copy was just taken.")
 
         start = now()
-        cur = db.execute(
+        loan_id = insert(
+            db,
             "INSERT INTO loans (copy_id, user_id, borrowed_at, due_at) VALUES (?, ?, ?, ?)",
             (copy_id, user_id, to_text(start), to_text(start + timedelta(days=LOAN_DAYS))),
         )
-        loan_id = cur.lastrowid
         db.execute(
             """UPDATE reservations SET status = 'fulfilled'
                WHERE user_id = ? AND book_id = ? AND branch_id = ? AND status IN ('waiting', 'held')""",
@@ -271,11 +271,12 @@ def reserve_book(db, user_id, book_id, branch_id):
         if existing:
             raise LibraryError("You already have a reservation for this book.")
 
-        cur = db.execute(
+        reservation_id = insert(
+            db,
             "INSERT INTO reservations (user_id, book_id, branch_id, created_at) VALUES (?, ?, ?, ?)",
             (user_id, book_id, branch_id, to_text(now())),
         )
-    return cur.lastrowid
+    return reservation_id
 
 
 def cancel_reservation(db, reservation_id, user_id):
@@ -316,14 +317,15 @@ def queue_position(db, reservation):
 
 def add_copy(db, book_id, branch_id):
     with transaction(db):
-        cur = db.execute(
+        copy_id = insert(
+            db,
             "INSERT INTO copies (book_id, branch_id, status) VALUES (?, ?, 'available')",
             (book_id, branch_id),
         )
-        held_for = pass_copy_on(db, cur.lastrowid)
+        held_for = pass_copy_on(db, copy_id)
     if held_for:
         notify_hold(db, held_for)
-    return cur.lastrowid
+    return copy_id
 
 
 def pay_fines(db, user_id, card_number):
