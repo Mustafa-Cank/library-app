@@ -5,6 +5,7 @@ import sys
 
 from flask import Flask, abort, jsonify, render_template, request, session
 from flask.logging import default_handler
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 
 def load_env_file(path):
@@ -54,6 +55,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         LOG_LEVEL=os.environ.get("LOG_LEVEL", "INFO"),
+        TRUST_PROXY=os.environ.get("TRUST_PROXY") == "1",
     )
     if test_config:
         app.config.update(test_config)
@@ -66,6 +68,10 @@ def create_app(test_config=None):
     app.logger.removeHandler(default_handler)
 
     os.makedirs(app.instance_path, exist_ok=True)
+
+    if app.config["TRUST_PROXY"]:
+        # behind one reverse proxy: take the client ip from its X-Forwarded-For header
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
     from . import admin, api, auth, books, db, librarian, loans
 

@@ -6,6 +6,7 @@ from datetime import timedelta
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import ratelimit
 from .api import hash_token
 from .db import IntegrityError, get_db, insert, transaction
 from .mail import send_email
@@ -121,6 +122,9 @@ def verify(token):
 @bp.route("/resend", methods=("GET", "POST"))
 def resend():
     if request.method == "POST":
+        if ratelimit.email_request_blocked(get_db(), ratelimit.client_ip()):
+            flash(ratelimit.EMAIL_BLOCKED_MESSAGE, "error")
+            return render_template("auth/resend.html"), 429
         email = request.form.get("email", "").strip().lower()
         user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if user and not user["email_verified"]:
@@ -189,6 +193,9 @@ def use_reset(row, password_hash):
 @bp.route("/forgot", methods=("GET", "POST"))
 def forgot():
     if request.method == "POST":
+        if ratelimit.email_request_blocked(get_db(), ratelimit.client_ip()):
+            flash(ratelimit.EMAIL_BLOCKED_MESSAGE, "error")
+            return render_template("auth/forgot.html"), 429
         email = request.form.get("email", "").strip().lower()
         user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if user:
@@ -228,17 +235,25 @@ def login():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
-        user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        db = get_db()
+        ip = ratelimit.client_ip()
+        # when blocked the password isn't even checked, so guessing gets nowhere
+        if ratelimit.login_blocked(db, email, ip):
+            flash(ratelimit.BLOCKED_MESSAGE, "error")
+            return render_template("auth/login.html"), 429
+        user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
 
         error = None
         if user is None or not check_password_hash(user["password_hash"], password):
             error = "Incorrect email or password."
+            ratelimit.record_failed_login(db, email, ip)
             logger.warning("failed login for %r", email[:254])
         elif not user["email_verified"]:
             error = "Please verify your email before logging in."
             logger.info("login refused for unverified user %s", user["id"])
 
         if error is None:
+            ratelimit.clear_failed_logins(db, email, ip)
             session.clear()
             session["user_id"] = user["id"]
             logger.info("user %s logged in", user["id"])

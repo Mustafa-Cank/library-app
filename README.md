@@ -33,6 +33,9 @@ See `docs/postgres.md` for notes on moving to PostgreSQL.
 
 Without SMTP settings, emails (like verification links) are written to `instance/outbox.log`.
 
+Behind a reverse proxy, set `TRUST_PROXY=1` so the client IP address (used by the
+login rate limit) is read from the `X-Forwarded-For` header. Don't set it otherwise.
+
 Logs go to stderr. Set `LOG_LEVEL` in `.env` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, default `INFO`).
 
 ## Daily job
@@ -60,6 +63,11 @@ flask --app app send-emails
 - When a reserved book is returned it is held for the first person in the queue for 3 days.
 - Email verification links expire after 24 hours, API tokens after 24 hours.
 - Password reset links expire after 1 hour and work once. Resetting a password logs out all API tokens.
+- After 5 failed logins for the same email from the same IP address, or 20 failed logins
+  from one IP address, logins (web and `POST /api/token`) are blocked for 15 minutes.
+  A successful login clears the failures for that email and IP address.
+- "Forgot password" and "resend verification" together are limited to 5 requests per IP
+  address per 15 minutes.
 
 ## Test payments
 

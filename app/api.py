@@ -6,7 +6,7 @@ from datetime import timedelta
 from flask import Blueprint, g, jsonify, request
 from werkzeug.security import check_password_hash
 
-from . import services
+from . import ratelimit, services
 from .db import get_db
 from .services import LibraryError, now, to_text
 
@@ -45,11 +45,16 @@ def create_token():
     password = str(data.get("password", ""))
 
     db = get_db()
+    ip = ratelimit.client_ip()
+    if ratelimit.login_blocked(db, email, ip):
+        return jsonify(error=ratelimit.BLOCKED_MESSAGE), 429
     user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
     if user is None or not check_password_hash(user["password_hash"], password):
+        ratelimit.record_failed_login(db, email, ip)
         return jsonify(error="Invalid email or password"), 401
     if not user["email_verified"]:
         return jsonify(error="Email address not verified"), 403
+    ratelimit.clear_failed_logins(db, email, ip)
 
     token = secrets.token_urlsafe(32)
     expires = now() + timedelta(hours=TOKEN_HOURS)
