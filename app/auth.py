@@ -1,9 +1,10 @@
 import functools
 import logging
+import re
 import secrets
 from datetime import timedelta
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import ratelimit
@@ -18,13 +19,34 @@ logger = logging.getLogger(__name__)
 VERIFY_HOURS = 24
 RESET_HOURS = 1
 
+# one @, a dot in the domain, no spaces or control characters anywhere
+EMAIL_PATTERN = re.compile(r"[^@\s\x00-\x1f\x7f]+@[^@\s\x00-\x1f\x7f]+\.[^@\s\x00-\x1f\x7f]+")
+
+
+def valid_email(email):
+    return len(email) <= 254 and EMAIL_PATTERN.fullmatch(email) is not None
+
+
+def external_url(endpoint, **values):
+    """Full link for an email. Uses BASE_URL when it is set, so the Host header
+    sent by the client can't change where the link points."""
+    base_url = current_app.config.get("BASE_URL")
+    if base_url:
+        return base_url + url_for(endpoint, **values)
+    return url_for(endpoint, _external=True, **values)
+
 
 @bp.before_app_request
 def load_logged_in_user():
     user_id = session.get("user_id")
     g.user = None
     if user_id is not None:
-        g.user = get_db().execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        user = get_db().execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        # session_version goes up when the password is reset, which logs out old sessions
+        if user is None or session.get("session_version", 0) != user["session_version"]:
+            session.clear()
+        else:
+            g.user = user
 
 
 def login_required(view):
@@ -52,7 +74,7 @@ def role_required(*roles):
     return decorator
 
 
-def send_verification_email(user_id, email):
+def send_verification_email(user_id, email, queue_only=False):
     db = get_db()
     token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM email_tokens WHERE user_id = ?", (user_id,))
@@ -60,12 +82,13 @@ def send_verification_email(user_id, email):
         "INSERT INTO email_tokens (token, user_id, expires_at) VALUES (?, ?, ?)",
         (token, user_id, to_text(now() + timedelta(hours=VERIFY_HOURS))),
     )
-    link = url_for("auth.verify", token=token, _external=True)
+    link = external_url("auth.verify", token=token)
     send_email(
         email,
         "Please verify your email",
         f"Welcome to the library!\n\nPlease verify your email address by opening this link:\n{link}\n\n"
         f"The link expires in {VERIFY_HOURS} hours.\n",
+        queue_only=queue_only,
     )
 
 
@@ -80,7 +103,7 @@ def register():
         error = None
         if not name:
             error = "Name is required."
-        elif "@" not in email or "." not in email:
+        elif not valid_email(email):
             error = "Please enter a valid email address."
         else:
             error = check_new_password(password, confirm)
@@ -127,8 +150,10 @@ def resend():
             return render_template("auth/resend.html"), 429
         email = request.form.get("email", "").strip().lower()
         user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-        if user and not user["email_verified"]:
-            send_verification_email(user["id"], email)
+        if user and not user["email_verified"] and valid_email(email):
+            # only queued (sent by send-emails), so the response takes the same
+            # time whether or not the account exists
+            send_verification_email(user["id"], email, queue_only=True)
         # same message either way so nobody can check which emails are registered
         flash("If that account exists and isn't verified yet, we sent a new link.")
         return redirect(url_for("auth.login"))
@@ -151,13 +176,16 @@ def send_reset_email(user_id, email):
         "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
         (hash_token(token), user_id, to_text(now() + timedelta(hours=RESET_HOURS))),
     )
-    link = url_for("auth.reset", token=token, _external=True)
+    link = external_url("auth.reset", token=token)
     send_email(
         email,
         "Reset your password",
         f"Someone asked to reset the password for your library account.\n\n"
         f"To choose a new password, open this link:\n{link}\n\n"
         f"The link expires in {RESET_HOURS} hour. If you didn't ask for this, you can ignore this email.\n",
+        # only queued (sent by send-emails), so the response takes the same
+        # time whether or not the account exists
+        queue_only=True,
     )
 
 
@@ -180,7 +208,13 @@ def use_reset(row, password_hash):
         )
         if cur.rowcount != 1:
             return False
-        db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+        # the link proves the address works, and the new session_version logs out
+        # every session that was logged in before the reset
+        db.execute(
+            "UPDATE users SET password_hash = ?, email_verified = 1, session_version = session_version + 1"
+            " WHERE id = ?",
+            (password_hash, user_id),
+        )
         db.execute(
             "DELETE FROM password_resets WHERE user_id = ? AND token_hash != ?",
             (user_id, row["token_hash"]),
@@ -198,7 +232,7 @@ def forgot():
             return render_template("auth/forgot.html"), 429
         email = request.form.get("email", "").strip().lower()
         user = get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-        if user:
+        if user and valid_email(email):
             send_reset_email(user["id"], email)
             logger.info("password reset requested for user %s", user["id"])
         # same message either way so nobody can check which emails are registered
@@ -238,7 +272,7 @@ def login():
         db = get_db()
         ip = ratelimit.client_ip()
         # when blocked the password isn't even checked, so guessing gets nowhere
-        if ratelimit.login_blocked(db, email, ip):
+        if not ratelimit.start_login_attempt(db, email, ip):
             flash(ratelimit.BLOCKED_MESSAGE, "error")
             return render_template("auth/login.html"), 429
         user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
@@ -246,16 +280,17 @@ def login():
         error = None
         if user is None or not check_password_hash(user["password_hash"], password):
             error = "Incorrect email or password."
-            ratelimit.record_failed_login(db, email, ip)
             logger.warning("failed login for %r", email[:254])
-        elif not user["email_verified"]:
-            error = "Please verify your email before logging in."
-            logger.info("login refused for unverified user %s", user["id"])
+        else:
+            ratelimit.clear_failed_logins(db, email, ip)
+            if not user["email_verified"]:
+                error = "Please verify your email before logging in."
+                logger.info("login refused for unverified user %s", user["id"])
 
         if error is None:
-            ratelimit.clear_failed_logins(db, email, ip)
             session.clear()
             session["user_id"] = user["id"]
+            session["session_version"] = user["session_version"]
             logger.info("user %s logged in", user["id"])
             next_url = request.args.get("next", "")
             if next_url.startswith("/") and not next_url.startswith("//"):

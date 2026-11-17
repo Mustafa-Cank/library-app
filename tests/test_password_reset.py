@@ -7,7 +7,10 @@ NEW_PASSWORD = "new-password-456"
 
 
 def forgot(client, email="ann@example.com"):
-    return post(client, "/auth/forgot", {"email": email})
+    response = post(client, "/auth/forgot", {"email": email})
+    # the reset email is only queued, send-emails delivers it
+    mail.retry_pending_emails()
+    return response
 
 
 def reset_link():

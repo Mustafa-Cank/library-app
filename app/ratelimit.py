@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from flask import request
 
+from .db import transaction
 from .services import now, to_text
 
 logger = logging.getLogger(__name__)
@@ -59,8 +60,16 @@ def login_blocked(db, email, ip):
     return False
 
 
-def record_failed_login(db, email, ip):
-    record(db, "login", email, ip)
+def start_login_attempt(db, email, ip):
+    """Check the limit and count this login attempt, before the password is checked.
+    Returns False when blocked. Check and insert run in one write transaction, so
+    parallel requests can't all pass the check before any of them is counted.
+    A successful login removes the row again with clear_failed_logins()."""
+    with transaction(db):
+        if login_blocked(db, email, ip):
+            return False
+        record(db, "login", email, ip)
+    return True
 
 
 def clear_failed_logins(db, email, ip):

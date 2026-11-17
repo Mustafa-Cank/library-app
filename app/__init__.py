@@ -5,6 +5,7 @@ import sys
 
 from flask import Flask, abort, jsonify, render_template, request, session
 from flask.logging import default_handler
+from werkzeug.exceptions import SecurityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 
@@ -34,6 +35,9 @@ def configure_logging(level_name):
         root.addHandler(handler)
 
 
+PLACEHOLDER_SECRET_KEY = "change-me"
+
+
 def get_csrf_token():
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_hex(16)
@@ -56,16 +60,34 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         LOG_LEVEL=os.environ.get("LOG_LEVEL", "INFO"),
         TRUST_PROXY=os.environ.get("TRUST_PROXY") == "1",
+        # links in emails are built from this (e.g. https://library.example.com),
+        # not from the Host header of the request, which the client chooses
+        BASE_URL=os.environ.get("BASE_URL", "").strip().rstrip("/"),
+        # optional comma separated list; requests for other hosts get a 400
+        TRUSTED_HOSTS=[
+            host.strip() for host in os.environ.get("TRUSTED_HOSTS", "").split(",") if host.strip()
+        ] or None,
     )
     if test_config:
         app.config.update(test_config)
 
     if not app.config["SECRET_KEY"]:
         raise RuntimeError("SECRET_KEY is not set. Copy .env.example to .env and set it.")
+    if app.config["SECRET_KEY"] == PLACEHOLDER_SECRET_KEY and not app.testing:
+        raise RuntimeError("SECRET_KEY is still the example value. Set a random one in .env.")
 
     configure_logging(app.config["LOG_LEVEL"])
     # app.logger passes records on to the root handler above, so drop Flask's own
     app.logger.removeHandler(default_handler)
+
+    if not app.testing and not app.debug:
+        if len(app.config["SECRET_KEY"]) < 32:
+            app.logger.warning("SECRET_KEY is shorter than 32 characters, please use a longer random key")
+        if not app.config["BASE_URL"]:
+            app.logger.warning(
+                "BASE_URL is not set, links in emails use the Host header of the request."
+                " Set BASE_URL (or TRUSTED_HOSTS) in production."
+            )
 
     os.makedirs(app.instance_path, exist_ok=True)
 
@@ -98,6 +120,9 @@ def create_app(test_config=None):
     app.jinja_env.filters["day"] = lambda value: value[:10] if value else ""
 
     def error_page(error, code, message):
+        if isinstance(request.routing_exception, SecurityError):
+            # Host not in TRUSTED_HOSTS: no URLs can be built, so no templates either
+            return "Bad request.", 400
         if request.path.startswith("/api/"):
             return jsonify(error=message), code
         return render_template("error.html", code=code, message=message), code
