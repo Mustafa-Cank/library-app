@@ -38,6 +38,28 @@ login rate limit) is read from the `X-Forwarded-For` header. Don't set it otherw
 
 Logs go to stderr. Set `LOG_LEVEL` in `.env` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, default `INFO`).
 
+## Docker
+
+```bash
+docker build -t library-app .
+docker run -p 8000:8000 -e SECRET_KEY=... -v library-data:/app/instance library-app
+```
+
+The container runs `flask --app app migrate` on start, then serves the app with gunicorn
+on port 8000. The database and outbox log live in the `/app/instance` volume. Pass other
+settings (`SMTP_*`, `MAIL_FROM`, `LOG_LEVEL`...) with `-e` too, there is no `.env` in the image.
+
+Any command given after the image name runs instead of the web server (after the migration).
+To add the demo data:
+
+```bash
+docker run --rm -e SECRET_KEY=... -v library-data:/app/instance library-app flask --app app seed
+```
+
+The daily job works the same way with `flask --app app send-reminders`.
+
+Behind an HTTPS reverse proxy, also set `-e SESSION_COOKIE_SECURE=1 -e TRUST_PROXY=1`.
+
 ## Daily job
 
 Run this once a day (cron or Windows Task Scheduler) to send due date reminders

@@ -1,0 +1,15 @@
+.env
+.venv
+.git
+.gitattributes
+.gitignore
+.pytest_cache
+__pycache__
+*.pyc
+instance
+tests
+pytest.ini
+docs
+*.patch
+Dockerfile
+.dockerignore
