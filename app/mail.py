@@ -3,6 +3,7 @@ import os
 import smtplib
 from datetime import datetime, timedelta
 from email.message import EmailMessage
+from time import monotonic
 
 from flask import current_app
 
@@ -16,6 +17,7 @@ sent_emails = []
 MAX_ATTEMPTS = 5
 BACKOFF_MINUTES = [1, 5, 15, 60]  # wait after the 1st, 2nd, 3rd and later failures
 LEASE_MINUTES = 5  # an email being sent right now is left alone by other senders for this long
+RETRY_RUN_SECONDS = 4 * 60  # a send-emails run stops claiming emails after this, well inside the lease
 SMTP_TIMEOUT = 10  # seconds
 
 
@@ -47,16 +49,18 @@ def deliver(to, subject, body):
     with open(path, "a", encoding="utf8") as f:
         f.write(text)
     # the body is not logged because it can contain verification links
-    logger.info("email to %s written to %s: %s", to, path, subject)
+    logger.info("email to %r written to %s: %s", to, path, subject)
 
 
-def send_email(to, subject, body, db=None):
+def send_email(to, subject, body, db=None, queue_only=False):
     """Save the email in the outbox and try to send it straight away.
 
     Never raises because delivery failed: the email stays pending and is retried
     by `flask --app app send-emails`. When called inside transaction() the email is
     only queued, so it is saved (or rolled back) together with the transaction and
-    sent by the next send-emails run.
+    sent by the next send-emails run. With queue_only=True it is always only queued,
+    so the request doesn't wait for the mail server (used where the response time
+    must not show whether an account exists).
     """
     from .services import now, to_text
 
@@ -64,14 +68,14 @@ def send_email(to, subject, body, db=None):
         db = get_db()
     current = now()
 
-    if in_transaction(db):
+    if queue_only or in_transaction(db):
         email_id = insert(
             db,
             "INSERT INTO email_outbox (to_addr, subject, body, status, next_attempt_at, created_at)"
             " VALUES (?, ?, ?, 'pending', ?, ?)",
             (to, subject, body, to_text(current), to_text(current)),
         )
-        logger.info("email %s to %s queued", email_id, to)
+        logger.info("email %s to %r queued", email_id, to)
         return
 
     # next_attempt_at is set a bit ahead so a send-emails run doesn't pick it up meanwhile
@@ -101,7 +105,7 @@ def attempt_delivery(db, row):
         " WHERE id = ?",
         (to_text(now()), row["id"]),
     )
-    logger.info("email %s sent to %s", row["id"], row["to_addr"])
+    logger.info("email %s sent to %r", row["id"], row["to_addr"])
     return True
 
 
@@ -113,12 +117,13 @@ def record_failure(db, row, error):
     message = f"{type(error).__name__}: {error}"[:200]
 
     if attempts >= MAX_ATTEMPTS:
+        # it won't be sent any more, so drop the body (it can contain links)
         db.execute(
-            "UPDATE email_outbox SET status = 'failed', attempts = ?, last_error = ?, next_attempt_at = NULL"
-            " WHERE id = ?",
+            "UPDATE email_outbox SET status = 'failed', attempts = ?, last_error = ?, next_attempt_at = NULL,"
+            " body = '' WHERE id = ?",
             (attempts, message, row["id"]),
         )
-        logger.error("email %s to %s failed after %s attempts: %s", row["id"], row["to_addr"], attempts, message)
+        logger.error("email %s to %r failed after %s attempts: %s", row["id"], row["to_addr"], attempts, message)
         return
 
     wait = BACKOFF_MINUTES[min(attempts, len(BACKOFF_MINUTES)) - 1]
@@ -127,7 +132,7 @@ def record_failure(db, row, error):
         (attempts, message, to_text(now() + timedelta(minutes=wait)), row["id"]),
     )
     logger.warning(
-        "email %s to %s not sent (attempt %s), retrying in %s min: %s",
+        "email %s to %r not sent (attempt %s), retrying in %s min: %s",
         row["id"], row["to_addr"], attempts, wait, message,
     )
 
@@ -144,13 +149,19 @@ def retry_pending_emails(db=None):
         (to_text(current),),
     ).fetchall()
 
+    started = monotonic()
     sent = 0
     for row in rows:
-        # claim the row first, so a second send-emails running at the same time skips it
+        # slow mail servers could make a run take long; stop and leave the rest to the next run
+        if monotonic() - started > RETRY_RUN_SECONDS:
+            logger.warning("send-emails stopped after %s seconds, the rest is sent next run", RETRY_RUN_SECONDS)
+            break
+        # claim the row first, so a second send-emails running at the same time skips it.
+        # The lease starts now, not when the run started, so it can't be over already.
         claimed = db.execute(
             "UPDATE email_outbox SET next_attempt_at = ?"
             " WHERE id = ? AND status = 'pending' AND next_attempt_at = ?",
-            (to_text(current + timedelta(minutes=LEASE_MINUTES)), row["id"], row["next_attempt_at"]),
+            (to_text(now() + timedelta(minutes=LEASE_MINUTES)), row["id"], row["next_attempt_at"]),
         )
         if claimed.rowcount != 1:
             continue
