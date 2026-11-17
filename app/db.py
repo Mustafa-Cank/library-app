@@ -54,6 +54,10 @@ def transaction(db):
     db.execute("COMMIT")
 
 
+def in_transaction(db):
+    return db.in_transaction
+
+
 def insert(db, sql, params=()):
     """Run an INSERT and return the id of the new row."""
     # fetchall() so the statement is finished before the caller commits
@@ -220,12 +224,24 @@ def migrate_command():
 @click.command("send-reminders")
 def send_reminders_command():
     """Send due date reminders and expire old holds. Run this once a day."""
-    from . import services
+    from . import mail, services
 
     db = get_db()
     services.expire_holds(db)
     count = services.send_due_reminders(db)
     click.echo(f"Sent {count} reminder(s).")
+    # also retry emails that failed earlier
+    retried = mail.retry_pending_emails(db)
+    click.echo(f"Sent {retried} pending email(s) from the outbox.")
+
+
+@click.command("send-emails")
+def send_emails_command():
+    """Retry pending emails in the outbox. Run this every few minutes."""
+    from . import mail
+
+    count = mail.retry_pending_emails(get_db())
+    click.echo(f"Sent {count} pending email(s).")
 
 
 def init_app(app):
@@ -234,3 +250,4 @@ def init_app(app):
     app.cli.add_command(seed_command)
     app.cli.add_command(migrate_command)
     app.cli.add_command(send_reminders_command)
+    app.cli.add_command(send_emails_command)

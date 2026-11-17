@@ -217,6 +217,7 @@ def notify_hold(db, reservation_id):
         f"Your reserved book is ready: {row['title']}",
         f"Hi {row['name']},\n\n'{row['title']}' is being held for you at {row['branch_name']}.\n"
         f"Please borrow it before {row['hold_expires_at'][:16]} or it will go to the next person.\n",
+        db=db,
     )
 
 
@@ -365,6 +366,7 @@ def send_due_reminders(db):
             f"Reminder: '{row['title']}' is due on {row['due_at'][:10]}",
             f"Hi {row['name']},\n\nThis is a reminder that '{row['title']}' is due back on "
             f"{row['due_at'][:10]}.\nLate returns are fined 25p per day (up to £10).\n",
+            db=db,
         )
         db.execute("UPDATE loans SET reminder_sent = 1 WHERE id = ?", (row["id"],))
     return len(rows)

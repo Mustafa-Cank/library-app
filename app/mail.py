@@ -1,18 +1,27 @@
 import logging
 import os
 import smtplib
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 
 from flask import current_app
+
+from .db import get_db, in_transaction, insert
 
 logger = logging.getLogger(__name__)
 
 # used by the tests to check what was sent
 sent_emails = []
 
+MAX_ATTEMPTS = 5
+BACKOFF_MINUTES = [1, 5, 15, 60]  # wait after the 1st, 2nd, 3rd and later failures
+LEASE_MINUTES = 5  # an email being sent right now is left alone by other senders for this long
+SMTP_TIMEOUT = 10  # seconds
 
-def send_email(to, subject, body):
+
+def deliver(to, subject, body):
+    """Actually send one email. Raises if it can't be sent.
+    Tests replace this function to simulate a broken mail server."""
     config = current_app.config
 
     if current_app.testing:
@@ -25,7 +34,7 @@ def send_email(to, subject, body):
         msg["To"] = to
         msg["Subject"] = subject
         msg.set_content(body)
-        with smtplib.SMTP(config["SMTP_HOST"], config["SMTP_PORT"]) as smtp:
+        with smtplib.SMTP(config["SMTP_HOST"], config["SMTP_PORT"], timeout=SMTP_TIMEOUT) as smtp:
             smtp.starttls()
             if config["SMTP_USER"]:
                 smtp.login(config["SMTP_USER"], config["SMTP_PASSWORD"])
@@ -39,3 +48,112 @@ def send_email(to, subject, body):
         f.write(text)
     # the body is not logged because it can contain verification links
     logger.info("email to %s written to %s: %s", to, path, subject)
+
+
+def send_email(to, subject, body, db=None):
+    """Save the email in the outbox and try to send it straight away.
+
+    Never raises because delivery failed: the email stays pending and is retried
+    by `flask --app app send-emails`. When called inside transaction() the email is
+    only queued, so it is saved (or rolled back) together with the transaction and
+    sent by the next send-emails run.
+    """
+    from .services import now, to_text
+
+    if db is None:
+        db = get_db()
+    current = now()
+
+    if in_transaction(db):
+        email_id = insert(
+            db,
+            "INSERT INTO email_outbox (to_addr, subject, body, status, next_attempt_at, created_at)"
+            " VALUES (?, ?, ?, 'pending', ?, ?)",
+            (to, subject, body, to_text(current), to_text(current)),
+        )
+        logger.info("email %s to %s queued", email_id, to)
+        return
+
+    # next_attempt_at is set a bit ahead so a send-emails run doesn't pick it up meanwhile
+    email_id = insert(
+        db,
+        "INSERT INTO email_outbox (to_addr, subject, body, status, next_attempt_at, created_at)"
+        " VALUES (?, ?, ?, 'pending', ?, ?)",
+        (to, subject, body, to_text(current + timedelta(minutes=LEASE_MINUTES)), to_text(current)),
+    )
+    row = db.execute("SELECT * FROM email_outbox WHERE id = ?", (email_id,)).fetchone()
+    attempt_delivery(db, row)
+
+
+def attempt_delivery(db, row):
+    """Try to send one outbox row and record the result. Returns True if it was sent."""
+    from .services import now, to_text
+
+    try:
+        deliver(row["to_addr"], row["subject"], row["body"])
+    except Exception as e:
+        record_failure(db, row, e)
+        return False
+
+    # clear the body so verification links don't stay in the database
+    db.execute(
+        "UPDATE email_outbox SET status = 'sent', sent_at = ?, body = '', next_attempt_at = NULL"
+        " WHERE id = ?",
+        (to_text(now()), row["id"]),
+    )
+    logger.info("email %s sent to %s", row["id"], row["to_addr"])
+    return True
+
+
+def record_failure(db, row, error):
+    from .services import now, to_text
+
+    attempts = row["attempts"] + 1
+    # class name and a short message only, never the body
+    message = f"{type(error).__name__}: {error}"[:200]
+
+    if attempts >= MAX_ATTEMPTS:
+        db.execute(
+            "UPDATE email_outbox SET status = 'failed', attempts = ?, last_error = ?, next_attempt_at = NULL"
+            " WHERE id = ?",
+            (attempts, message, row["id"]),
+        )
+        logger.error("email %s to %s failed after %s attempts: %s", row["id"], row["to_addr"], attempts, message)
+        return
+
+    wait = BACKOFF_MINUTES[min(attempts, len(BACKOFF_MINUTES)) - 1]
+    db.execute(
+        "UPDATE email_outbox SET attempts = ?, last_error = ?, next_attempt_at = ? WHERE id = ?",
+        (attempts, message, to_text(now() + timedelta(minutes=wait)), row["id"]),
+    )
+    logger.warning(
+        "email %s to %s not sent (attempt %s), retrying in %s min: %s",
+        row["id"], row["to_addr"], attempts, wait, message,
+    )
+
+
+def retry_pending_emails(db=None):
+    """Send pending emails that are due. Returns how many were sent."""
+    from .services import now, to_text
+
+    if db is None:
+        db = get_db()
+    current = now()
+    rows = db.execute(
+        "SELECT * FROM email_outbox WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id",
+        (to_text(current),),
+    ).fetchall()
+
+    sent = 0
+    for row in rows:
+        # claim the row first, so a second send-emails running at the same time skips it
+        claimed = db.execute(
+            "UPDATE email_outbox SET next_attempt_at = ?"
+            " WHERE id = ? AND status = 'pending' AND next_attempt_at = ?",
+            (to_text(current + timedelta(minutes=LEASE_MINUTES)), row["id"], row["next_attempt_at"]),
+        )
+        if claimed.rowcount != 1:
+            continue
+        if attempt_delivery(db, row):
+            sent += 1
+    return sent

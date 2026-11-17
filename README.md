@@ -44,6 +44,14 @@ and expire old holds:
 flask --app app send-reminders
 ```
 
+Emails are saved in the `email_outbox` table and sent straight away. If sending fails
+they are retried later (after 1, 5, 15 and 60 minutes, then marked `failed` after 5 tries).
+Run this every few minutes to send retries (`send-reminders` does it too):
+
+```bash
+flask --app app send-emails
+```
+
 ## Rules
 
 - Loans last 14 days, max 5 active loans per member.
