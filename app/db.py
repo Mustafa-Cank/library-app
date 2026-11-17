@@ -93,15 +93,18 @@ def migrate(db):
     """Apply migrations that haven't run yet. Returns the versions applied."""
     from .services import now, to_text
 
-    if not table_exists(db, "schema_migrations"):
-        legacy = table_exists(db, "users")
-        db.execute("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT)")
-        if legacy:
-            # database made by the old schema.sql: the tables from 0001 are already there
-            db.execute(
-                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                ("0001_initial", to_text(now())),
-            )
+    # several processes (for example containers starting together) can run this at
+    # the same time: each step runs in a write transaction and checks again inside it
+    with transaction(db):
+        if not table_exists(db, "schema_migrations"):
+            legacy = table_exists(db, "users")
+            db.execute("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT)")
+            if legacy:
+                # database made by the old schema.sql: the tables from 0001 are already there
+                db.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                    ("0001_initial", to_text(now())),
+                )
 
     applied = {row[0] for row in db.execute("SELECT version FROM schema_migrations")}
     done = []
@@ -113,6 +116,9 @@ def migrate(db):
         # executescript() would commit on its own, so each statement is run with
         # execute() inside one transaction: a failing file leaves nothing behind
         with transaction(db):
+            # another process may have applied it since `applied` was read
+            if db.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone():
+                continue
             for statement in split_statements(sql):
                 db.execute(statement)
             db.execute(
