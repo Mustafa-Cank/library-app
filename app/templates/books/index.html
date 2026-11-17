@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<h1>Find a book</h1>
+<form method="get" class="search">
+  <input name="q" value="{{ q }}" placeholder="Title, author or ISBN" aria-label="Search">
+  <select name="genre" aria-label="Genre">
+    <option value="">All genres</option>
+    {% for name in genres %}
+      <option value="{{ name }}" {% if name == genre %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <select name="branch" aria-label="Branch">
+    <option value="">All branches</option>
+    {% for branch in branches %}
+      <option value="{{ branch.id }}" {% if branch.id == branch_id %}selected{% endif %}>{{ branch.name }}</option>
+    {% endfor %}
+  </select>
+  <button>Search</button>
+</form>
+
+{% if books %}
+<table>
+  <thead>
+    <tr><th>Title</th><th>Author</th><th>Genre</th><th>ISBN</th><th>Available</th></tr>
+  </thead>
+  <tbody>
+  {% for book in books %}
+    <tr>
+      <td><a href="{{ url_for('books.detail', book_id=book.id) }}">{{ book.title }}</a></td>
+      <td>{{ book.author }}</td>
+      <td>{{ book.genre }}</td>
+      <td class="muted">{{ book.isbn }}</td>
+      <td>{% if book.available %}<span class="tag ok">{{ book.available }}</span>{% else %}<span class="tag">0</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No books found.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block content %}
+<h1>Hi {{ g.user.name }}</h1>
+
+<h2>On loan ({{ loans|length }} of 5)</h2>
+{% if loans %}
+<table>
+  <thead><tr><th>Book</th><th>Branch</th><th>Due</th><th></th></tr></thead>
+  <tbody>
+  {% for loan in loans %}
+    <tr>
+      <td><a href="{{ url_for('books.detail', book_id=loan.book_id) }}">{{ loan.title }}</a></td>
+      <td>{{ loan.branch_name }}</td>
+      <td>{{ loan.due_at|day }} {% if loan.due_at < now %}<span class="tag bad">overdue</span>{% endif %}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('loans.return_loan', loan_id=loan.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="small secondary">Return</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">You have no books on loan.</p>
+{% endif %}
+
+<h2>Reservations</h2>
+{% if reservations %}
+<table>
+  <thead><tr><th>Book</th><th>Branch</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for reservation, position in reservations %}
+    <tr>
+      <td>{{ reservation.title }}</td>
+      <td>{{ reservation.branch_name }}</td>
+      <td>
+        {% if reservation.status == 'held' %}
+          <span class="tag ok">Ready</span> until {{ reservation.hold_expires_at[:16] }}
+        {% else %}
+          Waiting, number {{ position }} in queue
+        {% endif %}
+      </td>
+      <td class="actions">
+        {% if reservation.status == 'held' %}
+          <form method="post" action="{{ url_for('books.borrow', book_id=reservation.book_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="branch_id" value="{{ reservation.branch_id }}">
+            <button class="small">Borrow</button>
+          </form>
+        {% endif %}
+        <form method="post" action="{{ url_for('loans.cancel_reservation', reservation_id=reservation.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="small secondary">Cancel</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No reservations.</p>
+{% endif %}
+
+<h2>Fines</h2>
+{% if unpaid %}
+  <p>You owe <strong>{{ unpaid|money }}</strong>.
+    {% if unpaid > 500 %}You can't borrow until this is £5.00 or less.{% endif %}
+    <a class="button small" href="{{ url_for('loans.pay_fines') }}">Pay now</a></p>
+{% endif %}
+{% if fines %}
+<table>
+  <thead><tr><th>Book</th><th>Amount</th><th>Date</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for fine in fines %}
+    <tr>
+      <td>{{ fine.title }}</td>
+      <td>{{ fine.amount_pence|money }}</td>
+      <td>{{ fine.created_at|day }}</td>
+      <td>{% if fine.paid_at %}<span class="tag ok">Paid</span>{% else %}<span class="tag bad">Unpaid</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No fines. Nice!</p>
+{% endif %}
+
+<h2>Recommended for you</h2>
+{% if recommendations %}
+<ul class="cards">
+  {% for book in recommendations %}
+    <li class="card">
+      <a href="{{ url_for('books.detail', book_id=book.id) }}"><strong>{{ book.title }}</strong></a>
+      <span class="muted">{{ book.author }} · {{ book.genre }}</span>
+    </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">Nothing to recommend yet.</p>
+{% endif %}
+
+{% if history %}
+<h2>Recently returned</h2>
+<ul>
+  {% for loan in history %}
+    <li><a href="{{ url_for('books.detail', book_id=loan.book_id) }}">{{ loan.title }}</a>
+      <span class="muted">returned {{ loan.returned_at|day }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

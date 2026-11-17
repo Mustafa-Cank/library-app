@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Pay fines{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Pay fines</h1>
+  {% if total %}
+    <p>Amount due: <strong>{{ total|money }}</strong></p>
+    <div class="flash">
+      <strong>Test mode:</strong> no real money is taken. Use card 4242 4242 4242 4242 with any future
+      expiry date and any CVC. Card 4000 0000 0000 0002 shows a declined payment.
+    </div>
+    <form method="post" class="card" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Card number <input name="card_number" inputmode="numeric" placeholder="4242 4242 4242 4242" required></label>
+      <div class="row">
+        <label>Expiry <input name="expiry" placeholder="MM/YY" required></label>
+        <label>CVC <input name="cvc" placeholder="123" required></label>
+      </div>
+      <button>Pay {{ total|money }}</button>
+    </form>
+  {% else %}
+    <p>You have no unpaid fines.</p>
+  {% endif %}
+  <p><a href="{{ url_for('loans.account') }}">Back to my account</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ book.title }}{% endblock %}
+{% block content %}
+<h1>{{ book.title }}</h1>
+<p class="muted">{{ book.author }} · {{ book.genre }}{% if book.year %} · {{ book.year }}{% endif %} · ISBN {{ book.isbn }}</p>
+
+{% if my_loan %}
+  <div class="flash">You have this book on loan. It's due on {{ my_loan.due_at|day }}.</div>
+{% endif %}
+{% if my_reservation %}
+  {% if my_reservation.status == 'held' %}
+    <div class="flash">A copy is being held for you at {{ my_reservation.branch_name }} until {{ my_reservation.hold_expires_at[:16] }}.</div>
+  {% else %}
+    <div class="flash">You're number {{ position }} in the queue at {{ my_reservation.branch_name }}.</div>
+  {% endif %}
+{% endif %}
+
+<h2>Availability</h2>
+{% if branches %}
+<table>
+  <thead><tr><th>Branch</th><th>Available</th><th>Waiting</th><th></th></tr></thead>
+  <tbody>
+  {% for branch in branches %}
+    {% set held_here = my_reservation and my_reservation.status == 'held' and my_reservation.branch_id == branch.id %}
+    <tr>
+      <td>{{ branch.name }}</td>
+      <td>{{ branch.available }} of {{ branch.total }}</td>
+      <td>{{ branch.waiting }}</td>
+      <td class="actions">
+        {% if not g.user %}
+          <a href="{{ url_for('auth.login', next=request.path) }}">Log in to borrow</a>
+        {% elif my_loan %}
+        {% elif branch.available > 0 or held_here %}
+          <form method="post" action="{{ url_for('books.borrow', book_id=book.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="branch_id" value="{{ branch.id }}">
+            <button class="small">Borrow</button>
+          </form>
+        {% elif not my_reservation %}
+          <form method="post" action="{{ url_for('books.reserve', book_id=book.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="branch_id" value="{{ branch.id }}">
+            <button class="small secondary">Reserve</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No copies of this book yet.</p>
+{% endif %}
+
+{% if g.user and g.user.role in ('librarian', 'admin') %}
+<h2>Add a copy</h2>
+<form method="post" action="{{ url_for('librarian.add_copy', book_id=book.id) }}" class="row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <select name="branch_id" aria-label="Branch">
+    {% for branch in all_branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}
+  </select>
+  <button class="small">Add copy</button>
+</form>
+{% endif %}
+{% endblock %}

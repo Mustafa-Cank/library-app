@@ -1,0 +1,87 @@
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+
+from . import services
+from .auth import login_required
+from .db import get_db
+from .services import LibraryError
+
+bp = Blueprint("books", __name__)
+
+
+@bp.route("/")
+def index():
+    db = get_db()
+    q = request.args.get("q", "").strip()
+    genre = request.args.get("genre", "")
+    branch_id = request.args.get("branch", type=int)
+
+    books = services.search_books(db, q, genre, branch_id)
+    genres = [row["genre"] for row in db.execute("SELECT DISTINCT genre FROM books ORDER BY genre")]
+    branches = db.execute("SELECT * FROM branches ORDER BY name").fetchall()
+    return render_template(
+        "books/index.html", books=books, genres=genres, branches=branches,
+        q=q, genre=genre, branch_id=branch_id,
+    )
+
+
+@bp.route("/books/<int:book_id>")
+def detail(book_id):
+    db = get_db()
+    services.expire_holds(db)
+    book = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    if book is None:
+        abort(404)
+
+    my_loan = None
+    my_reservation = None
+    if g.user:
+        my_loan = db.execute(
+            """SELECT loans.* FROM loans JOIN copies ON copies.id = loans.copy_id
+               WHERE loans.user_id = ? AND copies.book_id = ? AND loans.returned_at IS NULL""",
+            (g.user["id"], book_id),
+        ).fetchone()
+        my_reservation = db.execute(
+            """SELECT reservations.*, branches.name AS branch_name FROM reservations
+               JOIN branches ON branches.id = reservations.branch_id
+               WHERE user_id = ? AND book_id = ? AND status IN ('waiting', 'held')""",
+            (g.user["id"], book_id),
+        ).fetchone()
+
+    position = None
+    if my_reservation:
+        position = services.queue_position(db, my_reservation)
+
+    all_branches = db.execute("SELECT * FROM branches ORDER BY name").fetchall()
+    return render_template(
+        "books/detail.html",
+        book=book,
+        branches=services.book_availability(db, book_id),
+        all_branches=all_branches,
+        my_loan=my_loan,
+        my_reservation=my_reservation,
+        position=position,
+    )
+
+
+@bp.route("/books/<int:book_id>/borrow", methods=("POST",))
+@login_required
+def borrow(book_id):
+    branch_id = request.form.get("branch_id", type=int)
+    try:
+        services.borrow_book(get_db(), g.user["id"], book_id, branch_id)
+        flash(f"Book borrowed. Please return it within {services.LOAN_DAYS} days.")
+    except LibraryError as e:
+        flash(str(e), "error")
+    return redirect(url_for("books.detail", book_id=book_id))
+
+
+@bp.route("/books/<int:book_id>/reserve", methods=("POST",))
+@login_required
+def reserve(book_id):
+    branch_id = request.form.get("branch_id", type=int)
+    try:
+        services.reserve_book(get_db(), g.user["id"], book_id, branch_id)
+        flash("Book reserved. We'll email you when a copy is ready for you.")
+    except LibraryError as e:
+        flash(str(e), "error")
+    return redirect(url_for("books.detail", book_id=book_id))
