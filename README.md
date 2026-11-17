@@ -33,6 +33,11 @@ See `docs/postgres.md` for notes on moving to PostgreSQL.
 
 Without SMTP settings, emails (like verification links) are written to `instance/outbox.log`.
 
+Set `BASE_URL` (for example `https://library.example.com`) in production. Links in emails are
+built from it; without it they use the `Host` header of the request, which a client can fake
+to get a reset link pointing at another site. The app logs a warning at startup when it is
+missing. `TRUSTED_HOSTS` (comma separated) can also restrict the host names the app answers to.
+
 Behind a reverse proxy, set `TRUST_PROXY=1` so the client IP address (used by the
 login rate limit) is read from the `X-Forwarded-For` header. Don't set it otherwise.
 
@@ -47,7 +52,11 @@ docker run -p 8000:8000 -e SECRET_KEY=... -v library-data:/app/instance library-
 
 The container runs `flask --app app migrate` on start, then serves the app with gunicorn
 on port 8000. The database and outbox log live in the `/app/instance` volume. Pass other
-settings (`SMTP_*`, `MAIL_FROM`, `LOG_LEVEL`...) with `-e` too, there is no `.env` in the image.
+settings (`BASE_URL`, `SMTP_*`, `MAIL_FROM`, `LOG_LEVEL`...) with `-e` too, there is no `.env`
+in the image. Set `-e BASE_URL=https://library.example.com` so links in emails point at your site.
+
+Gunicorn's access log is off by default, because the paths of verification and reset links
+contain one-time tokens. Set `-e ACCESS_LOG=1` to turn it on, and keep those logs private.
 
 Any command given after the image name runs instead of the web server (after the migration).
 To add the demo data:
@@ -56,7 +65,13 @@ To add the demo data:
 docker run --rm -e SECRET_KEY=... -v library-data:/app/instance library-app flask --app app seed
 ```
 
-The daily job works the same way with `flask --app app send-reminders`.
+The daily job works the same way with `flask --app app send-reminders`. Password reset and
+"resend verification" emails are only sent by `send-emails`, so run it every minute from the
+host's cron (or any scheduler), against the same volume:
+
+```bash
+* * * * * docker run --rm -e SECRET_KEY=... -e BASE_URL=... -v library-data:/app/instance library-app flask --app app send-emails
+```
 
 Behind an HTTPS reverse proxy, also set `-e SESSION_COOKIE_SECURE=1 -e TRUST_PROXY=1`.
 
@@ -69,13 +84,19 @@ and expire old holds:
 flask --app app send-reminders
 ```
 
-Emails are saved in the `email_outbox` table and sent straight away. If sending fails
+Emails are saved in the `email_outbox` table. Most are sent straight away; if sending fails
 they are retried later (after 1, 5, 15 and 60 minutes, then marked `failed` after 5 tries).
-Run this every few minutes to send retries (`send-reminders` does it too):
+Password reset and "resend verification" emails are never sent during the request (so the
+response time doesn't show whether an account exists): they are only queued. Run this every
+minute (cron or Windows Task Scheduler) so they arrive quickly and retries go out
+(`send-reminders` does it too):
 
 ```bash
 flask --app app send-emails
 ```
+
+A run stops picking up new emails after 4 minutes and leaves the rest for the next run. The
+email body (which can contain links) is cleared once the email is sent or marked `failed`.
 
 ## Rules
 
@@ -84,10 +105,13 @@ flask --app app send-emails
 - Unpaid fines over £5 block borrowing.
 - When a reserved book is returned it is held for the first person in the queue for 3 days.
 - Email verification links expire after 24 hours, API tokens after 24 hours.
-- Password reset links expire after 1 hour and work once. Resetting a password logs out all API tokens.
+- Password reset links expire after 1 hour and work once. Resetting a password logs out all
+  web sessions and API tokens of that account, and marks the email as verified.
 - After 5 failed logins for the same email from the same IP address, or 20 failed logins
   from one IP address, logins (web and `POST /api/token`) are blocked for 15 minutes.
-  A successful login clears the failures for that email and IP address.
+  A successful login clears the failures for that email and IP address. The per-account
+  limit is per email and IP address on purpose: a limit per email alone would let anyone
+  lock a member out by guessing wrong passwords for their address.
 - "Forgot password" and "resend verification" together are limited to 5 requests per IP
   address per 15 minutes.
 - Librarians can edit and delete books and remove copies from the book page. Copies that are
