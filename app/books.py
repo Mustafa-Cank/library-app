@@ -7,6 +7,8 @@ from .services import LibraryError
 
 bp = Blueprint("books", __name__)
 
+PER_PAGE = 20
+
 
 @bp.route("/")
 def index():
@@ -15,7 +17,15 @@ def index():
     genre = request.args.get("genre", "")
     branch_id = request.args.get("branch", type=int)
 
-    books = services.search_books(db, q, genre, branch_id)
+    total = services.count_books(db, q, genre, branch_id)
+    pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
+    # a missing, invalid or too small page gives the first page, a too big one the last
+    page = min(max(request.args.get("page", 1, type=int), 1), pages)
+    books = services.search_books(
+        db, q, genre, branch_id, limit=PER_PAGE, offset=(page - 1) * PER_PAGE
+    )
+    # for the page links, so they keep the search
+    filters = {key: value for key, value in (("q", q), ("genre", genre), ("branch", branch_id)) if value}
     genres = [row["genre"] for row in db.execute(
         "SELECT DISTINCT genre FROM books WHERE withdrawn_at IS NULL ORDER BY genre"
     )]
@@ -23,6 +33,7 @@ def index():
     return render_template(
         "books/index.html", books=books, genres=genres, branches=branches,
         q=q, genre=genre, branch_id=branch_id,
+        page=page, pages=pages, filters=filters,
     )
 
 

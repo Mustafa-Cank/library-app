@@ -87,7 +87,7 @@ Get a token, then send it as `Authorization: Bearer <token>`.
 | Method | Path                         | Description                          |
 |--------|------------------------------|--------------------------------------|
 | POST   | /api/token                   | `{"email", "password"}` → token      |
-| GET    | /api/books?q=&genre=&branch= | search books                         |
+| GET    | /api/books?q=&genre=&branch= | search books (first 100 results)     |
 | GET    | /api/books/<id>              | book with availability per branch    |
 | GET    | /api/loans                   | your active loans                    |
 | POST   | /api/loans                   | `{"book_id", "branch_id"}` borrow    |

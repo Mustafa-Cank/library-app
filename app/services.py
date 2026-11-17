@@ -55,17 +55,10 @@ def calculate_fine(due_at, returned_at):
     return min(days_late * FINE_PER_DAY, FINE_CAP)
 
 
-def search_books(db, q="", genre="", branch_id=None):
-    available_sql = (
-        "SELECT COUNT(*) FROM copies WHERE copies.book_id = books.id"
-        " AND copies.status = 'available' AND copies.withdrawn_at IS NULL"
-    )
+def search_filters(q, genre, branch_id):
+    """The WHERE part of a book search and its parameters."""
+    sql = "books.withdrawn_at IS NULL"
     params = []
-    if branch_id:
-        available_sql += " AND copies.branch_id = ?"
-        params.append(branch_id)
-
-    sql = f"SELECT books.*, ({available_sql}) AS available FROM books WHERE books.withdrawn_at IS NULL"
     if q:
         sql += " AND (books.title LIKE ? OR books.author LIKE ? OR books.isbn = ?)"
         like = f"%{q}%"
@@ -79,8 +72,30 @@ def search_books(db, q="", genre="", branch_id=None):
             " AND copies.branch_id = ? AND copies.withdrawn_at IS NULL)"
         )
         params.append(branch_id)
-    sql += " ORDER BY books.title LIMIT 100"
-    return db.execute(sql, params).fetchall()
+    return sql, params
+
+
+def search_books(db, q="", genre="", branch_id=None, limit=100, offset=0):
+    available_sql = (
+        "SELECT COUNT(*) FROM copies WHERE copies.book_id = books.id"
+        " AND copies.status = 'available' AND copies.withdrawn_at IS NULL"
+    )
+    params = []
+    if branch_id:
+        available_sql += " AND copies.branch_id = ?"
+        params.append(branch_id)
+
+    where, where_params = search_filters(q, genre, branch_id)
+    sql = (
+        f"SELECT books.*, ({available_sql}) AS available FROM books WHERE {where}"
+        " ORDER BY books.title, books.id LIMIT ? OFFSET ?"
+    )
+    return db.execute(sql, params + where_params + [limit, offset]).fetchall()
+
+
+def count_books(db, q="", genre="", branch_id=None):
+    where, params = search_filters(q, genre, branch_id)
+    return db.execute(f"SELECT COUNT(*) FROM books WHERE {where}", params).fetchone()[0]
 
 
 def book_availability(db, book_id):

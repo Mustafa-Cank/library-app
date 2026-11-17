@@ -36,6 +36,13 @@
   {% endfor %}
   </tbody>
 </table>
+{% if pages > 1 %}
+<p class="muted">
+  {% if page > 1 %}<a href="{{ url_for('books.index', page=page - 1, **filters) }}">Previous</a> · {% endif %}
+  Page {{ page }} of {{ pages }}
+  {% if page < pages %} · <a href="{{ url_for('books.index', page=page + 1, **filters) }}">Next</a>{% endif %}
+</p>
+{% endif %}
 {% else %}
 <p class="muted">No books found.</p>
 {% endif %}
