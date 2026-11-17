@@ -1,0 +1,75 @@
+# Library App
+
+A multi-branch library management app built with Flask and SQLite.
+
+Members can search the catalogue, borrow, return and reserve books, pay fines (test mode)
+and get recommendations. Librarians check books in and out and manage the catalogue.
+Admins get a dashboard, CSV reports and user management. There is also a small REST API.
+
+## Setup
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate        # on macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # then set SECRET_KEY
+flask --app app seed          # creates instance/library.sqlite with demo data
+flask --app app run
+```
+
+Demo accounts (password `password123`):
+
+| Email                 | Role      |
+|-----------------------|-----------|
+| admin@example.com     | admin     |
+| librarian@example.com | librarian |
+| member@example.com    | member    |
+
+Use `flask --app app init-db` instead of `seed` for an empty database.
+
+Without SMTP settings, emails (like verification links) are written to `instance/outbox.log`
+and printed in the terminal.
+
+## Daily job
+
+Run this once a day (cron or Windows Task Scheduler) to send due date reminders
+and expire old holds:
+
+```bash
+flask --app app send-reminders
+```
+
+## Rules
+
+- Loans last 14 days, max 5 active loans per member.
+- Late returns are fined 25p per day, capped at £10 per loan.
+- Unpaid fines over £5 block borrowing.
+- When a reserved book is returned it is held for the first person in the queue for 3 days.
+- Email verification links expire after 24 hours, API tokens after 24 hours.
+
+## Test payments
+
+Payments are test mode only. Card `4242 4242 4242 4242` succeeds and
+`4000 0000 0000 0002` is declined. No real payment provider is used.
+
+## API
+
+Get a token, then send it as `Authorization: Bearer <token>`.
+
+| Method | Path                         | Description                          |
+|--------|------------------------------|--------------------------------------|
+| POST   | /api/token                   | `{"email", "password"}` → token      |
+| GET    | /api/books?q=&genre=&branch= | search books                         |
+| GET    | /api/books/<id>              | book with availability per branch    |
+| GET    | /api/loans                   | your active loans                    |
+| POST   | /api/loans                   | `{"book_id", "branch_id"}` borrow    |
+| POST   | /api/loans/<id>/return       | return a loan                        |
+| GET    | /api/reservations            | your reservations and queue position |
+| POST   | /api/reservations            | `{"book_id", "branch_id"}` reserve   |
+| GET    | /api/recommendations         | recommended books                    |
+
+## Tests
+
+```bash
+pytest
+```
