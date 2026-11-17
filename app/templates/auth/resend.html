@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Resend verification{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Resend verification email</h1>
+  <form method="post" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email <input type="email" name="email" required></label>
+    <button>Send new link</button>
+  </form>
+</div>
+{% endblock %}

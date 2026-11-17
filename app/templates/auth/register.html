@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign up{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Create an account</h1>
+  <form method="post" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Name <input name="name" value="{{ request.form.name }}" required></label>
+    <label>Email <input type="email" name="email" value="{{ request.form.email }}" required></label>
+    <label>Password <input type="password" name="password" minlength="8" required></label>
+    <label>Confirm password <input type="password" name="confirm" minlength="8" required></label>
+    <button>Sign up</button>
+  </form>
+  <p class="muted">We'll send you a link to verify your email. It's valid for 24 hours.</p>
+</div>
+{% endblock %}
