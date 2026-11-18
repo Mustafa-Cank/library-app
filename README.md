@@ -59,7 +59,8 @@ in the image. Set `-e BASE_URL=https://library.example.com` so links in emails p
 
 The container health check requests `/` with the `Host` header from `HEALTH_HOST` (default
 `localhost`). When `TRUSTED_HOSTS` is set, either include `localhost` in it or set
-`-e HEALTH_HOST=` to one of the trusted host names, otherwise the container is reported unhealthy.
+`-e HEALTH_HOST=library.example.com` (one of your trusted host names), otherwise the
+container is reported unhealthy.
 
 Gunicorn's access log is off by default, because the paths of verification and reset links
 contain one-time tokens. Set `-e ACCESS_LOG=1` to turn it on, and keep those logs private.

@@ -77,6 +77,9 @@ def send_email(to, subject, body, db=None, queue_only=False):
             (to, subject, body, to_text(current), to_text(current)),
         )
         logger.info("email %s to %r queued", email_id, to)
+        if queue_only:
+            # these wait for send-emails, so make a missing cron job visible in the web logs too
+            warn_about_overdue_emails_now_and_then(db, current)
         return
 
     # next_attempt_at is set a bit ahead so a send-emails run doesn't pick it up meanwhile
@@ -138,6 +141,38 @@ def record_failure(db, row, error):
     )
 
 
+def warn_about_overdue_emails(db, current):
+    """Log a warning when pending emails have been due for a while: probably no cron
+    job runs send-emails. Returns True if it warned. Only counts are logged."""
+    from .services import to_text
+
+    overdue = db.execute(
+        "SELECT COUNT(*) FROM email_outbox WHERE status = 'pending' AND next_attempt_at < ?",
+        (to_text(current - timedelta(minutes=OVERDUE_WARNING_MINUTES)),),
+    ).fetchone()[0]
+    if not overdue:
+        return False
+    logger.warning(
+        "%s pending email(s) were due more than %s minutes ago, is send-emails run every minute?",
+        overdue, OVERDUE_WARNING_MINUTES,
+    )
+    return True
+
+
+# monotonic() time of the last warning from a web request, None if there was none yet
+last_queue_warning = None
+
+
+def warn_about_overdue_emails_now_and_then(db, current):
+    """Same check for web requests, but at most once every OVERDUE_WARNING_MINUTES
+    per process, so a busy site doesn't fill the log."""
+    global last_queue_warning
+    if last_queue_warning is not None and monotonic() - last_queue_warning < OVERDUE_WARNING_MINUTES * 60:
+        return
+    if warn_about_overdue_emails(db, current):
+        last_queue_warning = monotonic()
+
+
 def retry_pending_emails(db=None):
     """Send pending emails that are due. Returns how many were sent."""
     from .services import now, to_text
@@ -150,16 +185,7 @@ def retry_pending_emails(db=None):
         (to_text(current),),
     ).fetchall()
 
-    # emails waiting to be sent for a while: probably no cron job runs send-emails
-    overdue = db.execute(
-        "SELECT COUNT(*) FROM email_outbox WHERE status = 'pending' AND next_attempt_at < ?",
-        (to_text(current - timedelta(minutes=OVERDUE_WARNING_MINUTES)),),
-    ).fetchone()[0]
-    if overdue:
-        logger.warning(
-            "%s pending email(s) were due more than %s minutes ago, is send-emails run every minute?",
-            overdue, OVERDUE_WARNING_MINUTES,
-        )
+    warn_about_overdue_emails(db, current)
 
     started = monotonic()
     sent = 0
