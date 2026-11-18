@@ -2,7 +2,7 @@
 {% block title %}Search{% endblock %}
 {% block content %}
 <h1>Find a book</h1>
-<form method="get" class="search">
+<form method="get" class="search" role="search">
   <input name="q" value="{{ q }}" placeholder="Title, author or ISBN" aria-label="Search">
   <select name="genre" aria-label="Genre">
     <option value="">All genres</option>
@@ -20,28 +20,27 @@
 </form>
 
 {% if books %}
-<table>
-  <thead>
-    <tr><th>Title</th><th>Author</th><th>Genre</th><th>ISBN</th><th>Available</th></tr>
-  </thead>
-  <tbody>
+<ul class="book-grid">
   {% for book in books %}
-    <tr>
-      <td><a href="{{ url_for('books.detail', book_id=book.id) }}">{{ book.title }}</a></td>
-      <td>{{ book.author }}</td>
-      <td>{{ book.genre }}</td>
-      <td class="muted">{{ book.isbn }}</td>
-      <td>{% if book.available %}<span class="tag ok">{{ book.available }}</span>{% else %}<span class="tag">0</span>{% endif %}</td>
-    </tr>
+    <li class="card book-card">
+      <h2 class="book-title"><a href="{{ url_for('books.detail', book_id=book.id) }}">{{ book.title }}</a></h2>
+      <p class="book-author">{{ book.author }}</p>
+      <span class="tag book-genre">{{ book.genre }}</span>
+      <p class="book-meta">
+        <span class="muted">ISBN {{ book.isbn }}</span>
+        {% if book.available %}<span class="tag ok">{{ book.available }} available</span>{% else %}<span class="tag">0 available</span>{% endif %}
+      </p>
+    </li>
   {% endfor %}
-  </tbody>
-</table>
+</ul>
 {% if pages > 1 %}
+<nav class="pager" aria-label="Pagination">
 <p class="muted">
   {% if page > 1 %}<a href="{{ url_for('books.index', page=page - 1, **filters) }}">Previous</a> · {% endif %}
   Page {{ page }} of {{ pages }}
   {% if page < pages %} · <a href="{{ url_for('books.index', page=page + 1, **filters) }}">Next</a>{% endif %}
 </p>
+</nav>
 {% endif %}
 {% else %}
 <p class="muted">No books found.</p>
