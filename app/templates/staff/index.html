@@ -28,14 +28,15 @@
     </form>
     {% if email %}
       {% if member_loans %}
-      <table>
-        <thead><tr><th>Book</th><th>Due</th><th></th></tr></thead>
-        <tbody>
+      <div class="table-wrap stack">
+      <table role="table">
+        <thead role="rowgroup"><tr role="row"><th role="columnheader">Book</th><th role="columnheader">Due</th><th role="columnheader"></th></tr></thead>
+        <tbody role="rowgroup">
         {% for loan in member_loans %}
-          <tr>
-            <td>{{ loan.title }} <span class="muted">({{ loan.branch_name }})</span></td>
-            <td>{{ loan.due_at|day }}</td>
-            <td class="actions">
+          <tr role="row">
+            <td role="cell" data-label="Book">{{ loan.title }} <span class="muted">({{ loan.branch_name }})</span></td>
+            <td role="cell" data-label="Due">{{ loan.due_at|day }}</td>
+            <td role="cell" class="actions">
               <form method="post" action="{{ url_for('librarian.return_loan', loan_id=loan.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="email" value="{{ email }}">
@@ -46,6 +47,7 @@
         {% endfor %}
         </tbody>
       </table>
+      </div>
       {% else %}
       <p class="muted">No active loans for {{ email }}.</p>
       {% endif %}
@@ -55,28 +57,32 @@
 
 <h2>Overdue loans</h2>
 {% if overdue %}
-<table>
-  <thead><tr><th>Member</th><th>Book</th><th>Branch</th><th>Due</th></tr></thead>
-  <tbody>
+<div class="table-wrap stack">
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Member</th><th role="columnheader">Book</th><th role="columnheader">Branch</th><th role="columnheader">Due</th></tr></thead>
+  <tbody role="rowgroup">
   {% for loan in overdue %}
-    <tr><td>{{ loan.email }}</td><td>{{ loan.title }}</td><td>{{ loan.branch_name }}</td><td>{{ loan.due_at|day }}</td></tr>
+    <tr role="row"><td role="cell" data-label="Member">{{ loan.email }}</td><td role="cell" data-label="Book">{{ loan.title }}</td><td role="cell" data-label="Branch">{{ loan.branch_name }}</td><td role="cell" data-label="Due">{{ loan.due_at|day }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p class="muted">Nothing overdue.</p>
 {% endif %}
 
 <h2>Books on hold shelf</h2>
 {% if holds %}
-<table>
-  <thead><tr><th>Member</th><th>Book</th><th>Branch</th><th>Hold until</th></tr></thead>
-  <tbody>
+<div class="table-wrap stack">
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Member</th><th role="columnheader">Book</th><th role="columnheader">Branch</th><th role="columnheader">Hold until</th></tr></thead>
+  <tbody role="rowgroup">
   {% for hold in holds %}
-    <tr><td>{{ hold.email }}</td><td>{{ hold.title }}</td><td>{{ hold.branch_name }}</td><td>{{ hold.hold_expires_at[:16] }}</td></tr>
+    <tr role="row"><td role="cell" data-label="Member">{{ hold.email }}</td><td role="cell" data-label="Book">{{ hold.title }}</td><td role="cell" data-label="Branch">{{ hold.branch_name }}</td><td role="cell" data-label="Hold until">{{ hold.hold_expires_at[:16] }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p class="muted">No books waiting for pickup.</p>
 {% endif %}

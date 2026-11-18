@@ -21,37 +21,39 @@
 {% if not book.withdrawn_at %}
 <h2>Availability</h2>
 {% if branches %}
-<table>
-  <thead><tr><th>Branch</th><th>Available</th><th>Waiting</th><th></th></tr></thead>
-  <tbody>
+<div class="table-wrap stack">
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Branch</th><th role="columnheader">Available</th><th role="columnheader">Waiting</th><th role="columnheader"></th></tr></thead>
+  <tbody role="rowgroup">
   {% for branch in branches %}
     {% set held_here = my_reservation and my_reservation.status == 'held' and my_reservation.branch_id == branch.id %}
-    <tr>
-      <td>{{ branch.name }}</td>
-      <td>{{ branch.available }} of {{ branch.total }}</td>
-      <td>{{ branch.waiting }}</td>
-      <td class="actions">
-        {% if not g.user %}
+    <tr role="row">
+      <td role="cell" data-label="Branch">{{ branch.name }}</td>
+      <td role="cell" data-label="Available">{{ branch.available }} of {{ branch.total }}</td>
+      <td role="cell" data-label="Waiting">{{ branch.waiting }}</td>
+      <td role="cell" class="actions">
+        {%- if not g.user %}
           <a href="{{ url_for('auth.login', next=request.path) }}">Log in to borrow</a>
-        {% elif my_loan %}
-        {% elif branch.available > 0 or held_here %}
+        {%- elif my_loan %}
+        {%- elif branch.available > 0 or held_here %}
           <form method="post" action="{{ url_for('books.borrow', book_id=book.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="branch_id" value="{{ branch.id }}">
             <button class="small">Borrow</button>
           </form>
-        {% elif not my_reservation %}
+        {%- elif not my_reservation %}
           <form method="post" action="{{ url_for('books.reserve', book_id=book.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="branch_id" value="{{ branch.id }}">
             <button class="small secondary">Reserve</button>
           </form>
-        {% endif %}
+        {%- endif -%}
       </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p class="muted">No copies of this book yet.</p>
 {% endif %}
@@ -69,32 +71,34 @@
 
 <h2>Copies</h2>
 {% if copies %}
-<table>
-  <thead><tr><th>Branch</th><th>Status</th><th></th></tr></thead>
-  <tbody>
+<div class="table-wrap stack">
+<table role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Branch</th><th role="columnheader">Status</th><th role="columnheader"></th></tr></thead>
+  <tbody role="rowgroup">
   {% for copy in copies %}
-    <tr>
-      <td>{{ copy.branch_name }}</td>
-      <td><span class="tag{% if copy.status == 'available' %} ok{% endif %}">{{ copy.status.replace('_', ' ') }}</span></td>
-      <td class="actions">
+    <tr role="row">
+      <td role="cell" data-label="Branch">{{ copy.branch_name }}</td>
+      <td role="cell" data-label="Status"><span class="tag{% if copy.status == 'available' %} ok{% endif %}">{{ copy.status.replace('_', ' ') }}</span></td>
+      <td role="cell" class="actions">
         <form method="post" action="{{ url_for('librarian.delete_copy', copy_id=copy.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="small secondary">Remove</button>
+          <button class="small secondary danger">Remove</button>
         </form>
       </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p class="muted">No copies.</p>
 {% endif %}
 
-<div class="row">
+<div class="row staff-actions">
   <a class="button small secondary" href="{{ url_for('librarian.edit_book', book_id=book.id) }}">Edit book</a>
   <form method="post" action="{{ url_for('librarian.delete_book', book_id=book.id) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="small secondary">Delete book</button>
+    <button class="small secondary danger">Delete book</button>
   </form>
 </div>
 {% endif %}

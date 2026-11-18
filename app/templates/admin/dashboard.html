@@ -23,6 +23,7 @@
   <section>
     <h2>Most popular books</h2>
     {% if popular %}
+    <div class="table-wrap">
     <table>
       <thead><tr><th>Book</th><th>Loans</th></tr></thead>
       <tbody>
@@ -31,6 +32,7 @@
       {% endfor %}
       </tbody>
     </table>
+    </div>
     {% else %}
     <p class="muted">No loans yet.</p>
     {% endif %}
@@ -38,6 +40,7 @@
 
   <section>
     <h2>Branches</h2>
+    <div class="table-wrap">
     <table>
       <thead><tr><th>Branch</th><th>Copies</th></tr></thead>
       <tbody>
@@ -46,6 +49,7 @@
       {% endfor %}
       </tbody>
     </table>
+    </div>
     <form method="post" action="{{ url_for('admin.add_branch') }}" class="row">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input name="name" placeholder="New branch name" aria-label="New branch name" required>

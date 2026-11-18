@@ -7,27 +7,32 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+  {% set endpoint = request.endpoint or '' %}
+  {% set section = request.blueprint or '' %}
+  {% macro current(active) %}{% if active %} class="active" aria-current="page"{% endif %}{% endmacro %}
   <header class="topbar">
-    <a class="brand" href="{{ url_for('books.index') }}">City Library</a>
-    <nav>
-      <a href="{{ url_for('books.index') }}">Search</a>
-      {% if g.user %}
-        <a href="{{ url_for('loans.account') }}">My account</a>
-        {% if g.user.role in ('librarian', 'admin') %}
-          <a href="{{ url_for('librarian.index') }}">Staff</a>
+    <div class="topbar-inner">
+      <a class="brand" href="{{ url_for('books.index') }}">City Library</a>
+      <nav aria-label="Main">
+        <a href="{{ url_for('books.index') }}"{{ current(section == 'books') }}>Search</a>
+        {% if g.user %}
+          <a href="{{ url_for('loans.account') }}"{{ current(section == 'loans') }}>My account</a>
+          {% if g.user.role in ('librarian', 'admin') %}
+            <a href="{{ url_for('librarian.index') }}"{{ current(section == 'librarian') }}>Staff</a>
+          {% endif %}
+          {% if g.user.role == 'admin' %}
+            <a href="{{ url_for('admin.dashboard') }}"{{ current(section == 'admin') }}>Admin</a>
+          {% endif %}
+          <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="link">Log out</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}"{{ current(endpoint == 'auth.login') }}>Log in</a>
+          <a href="{{ url_for('auth.register') }}" class="button small">Sign up</a>
         {% endif %}
-        {% if g.user.role == 'admin' %}
-          <a href="{{ url_for('admin.dashboard') }}">Admin</a>
-        {% endif %}
-        <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="link">Log out</button>
-        </form>
-      {% else %}
-        <a href="{{ url_for('auth.login') }}">Log in</a>
-        <a href="{{ url_for('auth.register') }}" class="button small">Sign up</a>
-      {% endif %}
-    </nav>
+      </nav>
+    </div>
   </header>
 
   <main>
