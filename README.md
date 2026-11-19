@@ -25,6 +25,8 @@ Demo accounts (password `password123`):
 | librarian@example.com | librarian |
 | member@example.com    | member    |
 
+These accounts are demo data for local use only and must never be used on a real server.
+
 Use `flask --app app init-db` instead of `seed` for an empty database.
 
 The schema lives in `app/migrations/`. After pulling changes, run
