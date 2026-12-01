@@ -6,6 +6,15 @@ Members can search the catalogue, borrow, return and reserve books, pay fines (t
 and get recommendations. Librarians check books in and out and manage the catalogue.
 Admins get a dashboard, CSV reports and user management. There is also a small REST API.
 
+I built it as a solo portfolio project.
+
+## Tech stack
+
+- Python, Flask 3.1, Gunicorn
+- SQLite by default, with SQL migrations that are ready for PostgreSQL
+- pytest (198 tests)
+- Docker
+
 ## Setup
 
 ```bash
