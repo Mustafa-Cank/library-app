@@ -6,7 +6,7 @@ Members can search the catalogue, borrow, return and reserve books, pay fines (t
 and get recommendations. Librarians check books in and out and manage the catalogue.
 Admins get a dashboard, CSV reports and user management. There is also a small REST API.
 
-I built it as a solo portfolio project.
+I built it as a solo portfolio project. I developed it locally from September 2026 and first uploaded it to GitHub in November 2026.
 
 ## Tech stack
 
